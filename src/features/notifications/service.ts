@@ -16,12 +16,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import i18n from '@/i18n';
 import { nomifunSocket } from '@/api/ws';
+import { cronNotificationOutcome, turnNotificationOutcome } from './outcomes';
+import { createNotificationSubscriptions } from './subscriptions';
 
 const ENABLED_KEY = 'nomifun.notifications.enabled';
 
 let enabled = true;
-let started = false;
-const offs: Array<() => void> = [];
 
 type AnyRecord = Record<string, unknown>;
 
@@ -60,6 +60,8 @@ function notify(title: string, body: string, data: AnyRecord = {}) {
 }
 
 function onTurnCompleted(raw: unknown) {
+  const outcome = turnNotificationOutcome(raw);
+  if (!outcome) return;
   const d = (raw ?? {}) as AnyRecord;
   const conversationId = str(d.conversation_id);
   const name =
@@ -67,20 +69,19 @@ function onTurnCompleted(raw: unknown) {
     str(d.conversation_name) ||
     str(d.name) ||
     i18n.t('tabs.sessions', { ns: 'common' });
-  const state = str(d.state) || str((d.runtime as AnyRecord | undefined)?.state);
   const t = (k: string) => i18n.t(k, { ns: 'notifications', name });
-  if (state === 'error') notify(t('sessionError'), t('sessionErrorBody'), { conversationId });
+  if (outcome === 'error') notify(t('sessionError'), t('sessionErrorBody'), { conversationId });
   else notify(t('sessionDone'), t('sessionDoneBody'), { conversationId });
 }
 
 function onCronExecuted(raw: unknown) {
+  const outcome = cronNotificationOutcome(raw);
+  if (!outcome) return;
   const d = (raw ?? {}) as AnyRecord;
   const job = (d.job as AnyRecord | undefined) ?? d;
   const name = str(job.name) || str(job.description) || str(d.cron_job_id) || 'cron';
-  const failed =
-    d.success === false || job.success === false || /fail|error/i.test(str(d.status) + str(job.last_run_status));
   const t = (k: string) => i18n.t(k, { ns: 'notifications', name });
-  if (failed) notify(t('taskFailed'), t('taskFailedBody'));
+  if (outcome === 'error') notify(t('taskFailed'), t('taskFailedBody'));
   else notify(t('taskDone'), t('taskDoneBody'));
 }
 
@@ -95,10 +96,8 @@ function onRequirementChanged(raw: unknown) {
   else notify(t('requirementDone'), t('requirementDoneBody'));
 }
 
-export const notificationService = {
-  async start() {
-    if (started) return;
-    started = true;
+const subscriptions = createNotificationSubscriptions(
+  async () => {
     enabled = (await AsyncStorage.getItem(ENABLED_KEY)) !== 'false';
     if (Platform.OS !== 'web') {
       const Notifications = await import('expo-notifications');
@@ -111,15 +110,17 @@ export const notificationService = {
         }),
       });
     }
-    offs.push(nomifunSocket.on('turn.completed', onTurnCompleted));
-    offs.push(nomifunSocket.on('cron.job-executed', onCronExecuted));
-    offs.push(nomifunSocket.on('requirement.statusChanged', onRequirementChanged));
   },
+  () => [
+    nomifunSocket.on('turn.completed', onTurnCompleted),
+    nomifunSocket.on('cron.job-executed', onCronExecuted),
+    nomifunSocket.on('requirement.statusChanged', onRequirementChanged),
+  ],
+);
 
-  stop() {
-    for (const off of offs.splice(0)) off();
-    started = false;
-  },
+export const notificationService = {
+  start: subscriptions.start,
+  stop: subscriptions.stop,
 
   isEnabled(): boolean {
     return enabled;

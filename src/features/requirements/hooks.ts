@@ -3,7 +3,8 @@
  *
  * WS events are treated as invalidation signals, not patches — the desktop does
  * the same (`useRequirements.ts`), and there is no server-side replay, so the
- * synthetic `ws.reconnected` topic must refetch too.
+ * `ws.ready` and synthetic `ws.reconnected` topics must refetch too. The first
+ * snapshot may have completed before the socket could receive any events.
  */
 import { useCallback, useEffect, useRef } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
@@ -27,6 +28,7 @@ export const REQUIREMENT_LIVE_TOPICS = [
   'requirement.deleted',
   'autowork.statusChanged',
   'autowork.tagPaused',
+  'ws.ready',
   'ws.reconnected',
 ];
 

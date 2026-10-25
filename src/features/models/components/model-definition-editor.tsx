@@ -708,6 +708,21 @@ function CapabilityCard({
           })}
 
           {capability.task === 'chat' ? (
+            <Select
+              label={t('editor.imageInputLabel')}
+              hint={t('editor.imageInputHint')}
+              value={capability.inputConstraints?.image_input === undefined ? 'default' : capability.inputConstraints.image_input ? 'allow' : 'deny'}
+              options={[
+                { value: 'default', label: t('editor.imageInputDefault') },
+                { value: 'allow', label: t('editor.imageInputAllow') },
+                { value: 'deny', label: t('editor.imageInputDeny') },
+              ]}
+              disabled={validationPending || disabled}
+              onChange={(choice) => onChange({ inputConstraints: choice === 'default' ? undefined : { image_input: choice === 'allow' } })}
+            />
+          ) : null}
+
+          {capability.task === 'chat' ? (
             <MultiSelect
               label={t('editor.traits')}
               value={capability.traits}

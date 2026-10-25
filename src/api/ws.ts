@@ -348,6 +348,10 @@ class NomifunSocket {
       } else if (event.code === WS_CLOSE_HEARTBEAT_TIMEOUT) {
         // Plain reconnect; the token is still valid.
       }
+      // Desktop's live credential-invalidation watcher can close with 1000.
+      // Every reconnect verifies identity and HTTP authorization before opening
+      // another socket, so revocation is detected without treating all normal
+      // network/server closes as expired credentials.
       this.scheduleReconnect();
     };
   }

@@ -64,7 +64,7 @@ export default function RootLayout() {
   useEffect(() => {
     if (connected) {
       nomifunSocket.start();
-      void notificationService.start();
+      void notificationService.start().catch(() => undefined);
     } else {
       nomifunSocket.stop();
       notificationService.stop();

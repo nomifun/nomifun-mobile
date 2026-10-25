@@ -4,6 +4,8 @@
  * Management reads all rows, including disabled rows. Runtime selectors derive
  * their candidates from the same nested provider response, but filter to
  * enabled providers, enabled models and the exact requested capability.
+ * Readiness refreshes close the gap between the initial HTTP read and the
+ * socket subscription; reconnects reconcile later delivery gaps.
  */
 import { useCallback, useMemo } from 'react';
 import useSWR from 'swr';
@@ -58,7 +60,7 @@ export function orderProviders(
 export function useProviders(mode: 'management' | 'selector' = 'management') {
   const { data, error, isLoading, mutate } = useSWR<ProviderResponse[]>(PROVIDERS_KEY);
   const refresh = useCallback(() => mutate(), [mutate]);
-  useWsTopic(['ws.reconnected', 'providers.changed'], refresh);
+  useWsTopic(['ws.ready', 'ws.reconnected', 'providers.changed'], refresh);
 
   return {
     providers: data ? orderProviders(data, mode) : undefined,
@@ -86,7 +88,7 @@ export function useProviderModels(providerId: string) {
   const key = providerId ? providerModelsKey(providerId) : null;
   const { data, error, isLoading, mutate } = useSWR<ProviderModelResponse[]>(key);
   const refresh = useCallback(() => mutate(), [mutate]);
-  useWsTopic(['ws.reconnected', 'providers.changed'], refresh);
+  useWsTopic(['ws.ready', 'ws.reconnected', 'providers.changed'], refresh);
 
   const models = data
     ? [...data].sort(
@@ -100,7 +102,7 @@ export function useProviderModels(providerId: string) {
 export function useClientDefaults() {
   const { data, error, isLoading, mutate } = useSWR<Record<string, unknown>>(CLIENT_SETTINGS_KEY);
   const refresh = useCallback(() => mutate(), [mutate]);
-  useWsTopic(['ws.reconnected', 'providers.changed'], refresh);
+  useWsTopic(['ws.ready', 'ws.reconnected', 'providers.changed'], refresh);
 
   const defaults: ClientDefaults | undefined = data ? pickClientDefaults(data) : undefined;
   return { defaults, error: error as Error | undefined, isLoading, refresh, mutate };
@@ -142,7 +144,7 @@ export function useProviderConnections(providerId: string, enabled = true) {
     { revalidateOnFocus: false },
   );
   const refresh = useCallback(() => mutate(), [mutate]);
-  useWsTopic(['ws.reconnected', 'providers.changed'], refresh);
+  useWsTopic(['ws.ready', 'ws.reconnected', 'providers.changed'], refresh);
   return {
     connections: data ?? [],
     error: error as Error | undefined,

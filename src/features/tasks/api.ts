@@ -5,6 +5,7 @@
  * `{success, data}` envelope, so `api()` hands back the payload directly.
  */
 import { api } from '@/api/client';
+import { cronJobCreateBody } from './wire';
 
 import type {
   CronConversationOption,
@@ -46,7 +47,7 @@ export function updateCronJob(id: string, updates: CronJobUpdate, expectedEpoch:
 }
 
 export function createCronJob(payload: CronJobCreate, expectedEpoch: number): Promise<CronJob> {
-  return api<CronJob>(CRON_JOBS_KEY, { method: 'POST', body: payload, expectedEpoch });
+  return api<CronJob>(CRON_JOBS_KEY, { method: 'POST', body: cronJobCreateBody(payload), expectedEpoch });
 }
 
 /**
@@ -90,14 +91,6 @@ interface PaginatedConversations {
   items?: ConversationRow[];
 }
 
-/**
- * Current desktop builds have one conversation engine (`nomi`). Legacy vendor
- * backend names are no longer valid create-time selectors.
- */
-function backendKeyOf(row: ConversationRow): string {
-  return row.type === 'nomi' ? 'nomi' : '';
-}
-
 export const CRON_CONVERSATIONS_KEY = '/api/agent-sessions?limit=100';
 
 /** Conversation options for the "bind to an existing chat" create flow. */
@@ -109,7 +102,6 @@ export async function listConversationOptions(): Promise<CronConversationOption[
       conversation_id: row.conversation_id,
       name: row.name?.trim() || row.conversation_id.slice(0, 8),
       type: row.type ?? '',
-      agent_type: backendKeyOf(row),
       modified_at: row.modified_at ?? 0,
     }));
 }

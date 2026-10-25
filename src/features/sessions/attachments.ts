@@ -3,7 +3,7 @@
  *
  * Two contracts meet here.
  *
- * 1. `POST /api/agent-sessions/:id/turns` takes `input.files: string[]` of
+ * 1. `POST /api/agent-sessions/:id/messages` takes `input.files: string[]` of
  *    **absolute paths on the desktop machine** (see `features/fs/upload.ts`).
  *    The paths live in the OS temp dir, so they are valid only until the OS
  *    cleans up — they are held in memory for one send and never persisted.

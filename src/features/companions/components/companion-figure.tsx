@@ -28,7 +28,6 @@ export function CompanionFigure({ companion, size = 48, mood, busy }: CompanionF
 
   const tint: Record<typeof character, { bg: string; fg: string }> = {
     mochi: { bg: colors.dangerSoft, fg: colors.danger },
-    ink: { bg: colors.surfaceMuted, fg: colors.brand },
     bolt: { bg: colors.primarySoft, fg: colors.primary },
     custom: { bg: colors.successSoft, fg: colors.success },
   };

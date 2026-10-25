@@ -10,7 +10,7 @@ export type StatusFilter = 'all' | 'active' | 'paused';
 /** Everything a user might plausibly type, lowercased into one haystack. */
 function haystackOf(job: CronJob): string {
   const schedule = job.schedule;
-  const config = job.metadata.agent_config;
+  const selection = job.metadata.agent_selection;
   const parts: (string | undefined)[] = [
     job.cron_job_id,
     job.cron_job_id.slice(0, 8),
@@ -23,12 +23,10 @@ function haystackOf(job: CronJob): string {
     job.metadata.conversation_id,
     job.metadata.conversation_id?.slice(0, 8),
     job.metadata.conversation_title,
-    job.metadata.agent_type,
-    config?.backend,
-    config?.provider_id,
-    config?.name,
-    config?.model,
-    config?.workspace,
+    job.metadata.agent_label,
+    selection?.kind === 'preset' ? selection.preset_id : selection?.template_key,
+    job.metadata.model?.provider_id,
+    job.metadata.model?.model,
   ];
   return parts.filter(Boolean).join(' ').toLowerCase();
 }

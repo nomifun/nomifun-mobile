@@ -30,7 +30,7 @@ export const MEMORY_KINDS: MemoryKind[] = [
 ];
 
 export const PERSONA_PRESETS = ['lively', 'calm', 'sassy'] as const;
-export const BUILT_IN_CHARACTERS: CharacterId[] = ['mochi', 'ink', 'bolt'];
+export { BUILT_IN_CHARACTERS, characterOf } from './characters';
 
 /**
  * Level curve, client-side and identical to the desktop
@@ -73,17 +73,9 @@ export const MOOD_VISUALS: Record<CompanionMood, { icon: IoniconName; tone: Tone
   excited: { icon: 'sparkles-outline', tone: 'warning' },
 };
 
-export function characterOf(character: string | undefined): CharacterId {
-  if (character === 'custom') return 'custom';
-  return (BUILT_IN_CHARACTERS as string[]).includes(character ?? '')
-    ? (character as CharacterId)
-    : 'mochi';
-}
-
 /** Icon per character; colours come from the theme at render time. */
 export const CHARACTER_ICONS: Record<CharacterId, IoniconName> = {
   mochi: 'flower-outline',
-  ink: 'brush-outline',
   bolt: 'hardware-chip-outline',
   custom: 'image-outline',
 };

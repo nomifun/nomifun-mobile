@@ -1,8 +1,8 @@
 /**
  * SWR + WebSocket wiring for the companion feature.
  *
- * There is no WS replay, so every hook also listens for `ws.reconnected` and
- * resnapshots. Per-companion hooks filter events by `companion_id` and keep the
+ * There is no WS replay, so every hook resnapshots on initial `ws.ready` and
+ * later `ws.reconnected`. Per-companion hooks filter events by `companion_id` and keep the
  * profile bundled with its id so a switch reads as "not loaded yet" during the
  * same render (the desktop's `useNomi.ts:43-51` freshness gate).
  */
@@ -50,7 +50,9 @@ const ROSTER_TOPICS = [
   // `status.memories_active` is part of the roster payload, so a memory written
   // from any surface changes the 记忆 badge on the card.
   'companion.memory-created',
+  'companion.memory-updated',
   'companion.memory-deleted',
+  'ws.ready',
   'ws.reconnected',
 ];
 
@@ -58,6 +60,7 @@ const MEMORY_TOPICS = [
   'companion.memory-created',
   'companion.memory-updated',
   'companion.memory-deleted',
+  'ws.ready',
   'ws.reconnected',
 ];
 
@@ -65,6 +68,7 @@ const SKILL_TOPICS = [
   'companion.skill-drafted',
   'companion.skill-learned',
   'companion.skill-archived',
+  'ws.ready',
   'ws.reconnected',
 ];
 
@@ -97,7 +101,7 @@ export function useCompanionRoster() {
   useWsTopic(ROSTER_TOPICS, () => {
     void roster.mutate();
   });
-  useWsTopic('ws.reconnected', () => {
+  useWsTopic(['companion.config-updated', 'ws.ready', 'ws.reconnected'], () => {
     void config.mutate();
   });
 
@@ -130,7 +134,7 @@ export function useCompanionDetail(companionId: string) {
   });
   // The profile carries `status.memories_active` / `memories_archived`, so the
   // 总览 counters go stale unless a memory write also refreshes the profile.
-  useWsTopic(['companion.memory-created', 'companion.memory-deleted'], (payload) => {
+  useWsTopic(['companion.memory-created', 'companion.memory-updated', 'companion.memory-deleted'], (payload) => {
     if (eventConcerns(payload, companionId)) void mutate();
   });
   useWsTopic('companion.learn-started', (payload) => {
@@ -141,7 +145,7 @@ export function useCompanionDetail(companionId: string) {
     setLearning(false);
     void mutate();
   });
-  useWsTopic('ws.reconnected', () => {
+  useWsTopic(['ws.ready', 'ws.reconnected'], () => {
     setLearning(false);
     void mutate();
   });
@@ -224,7 +228,7 @@ export function useCompanionExtras(companionId: string) {
   useWsTopic('robot.status', () => {
     void statuses.mutate();
   });
-  useWsTopic('ws.reconnected', () => {
+  useWsTopic(['ws.ready', 'ws.reconnected'], () => {
     void Promise.all([digest.mutate(), skills.mutate(), robots.mutate(), statuses.mutate()]);
   });
 

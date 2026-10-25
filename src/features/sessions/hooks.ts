@@ -4,23 +4,26 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { connectionStorageKey, connectionStore } from '@/api/connection';
 import useSWR from 'swr';
+import { StaleConnectionError } from '@/api/types';
 
-import { ApiError } from '@/api/types';
 import { useWsTopic } from '@/hooks/use-ws';
 import i18n from '@/i18n';
 
 import {
   cancelTurn,
+  agentSessionPath,
+  fetchInputQueue,
   fetchMessages,
   messagesPath,
   newIdempotencyKey,
-  olderCursor,
   postMessage,
   type Conversation,
-  type Paginated,
   type StoredMessage,
   type SendMessageResult,
 } from './api';
+import { nextHistoryCursor, type MessageHistoryPage } from './history';
+import { projectInputQueue, type InputQueueSnapshot } from './input-queue';
+import { mergeAcceptedMessageReceipt, reduceUserCreatedFrame } from './user-created';
 import { cancelObservedTurn } from './turn-cancel';
 import { useSessionData } from './provider';
 import { reconcileRuntimeSnapshot } from './runtime-recovery';
@@ -151,6 +154,7 @@ export { useSessionDetail as useConversation } from './provider';
 interface OlderState {
   rows: StoredMessage[];
   hasMore: boolean | null;
+  cursor?: string;
 }
 
 export interface ChatSessionState {
@@ -191,7 +195,13 @@ export function useChatSession(
 ): ChatSessionState {
   const { epoch, recoveryVersion } = useSessionData();
   const key = conversationId ? messagesPath(conversationId, '') : null;
-  const { data, error, isLoading, mutate } = useSWR<Paginated<StoredMessage>>(key);
+  const { data, error, isLoading, mutate } = useSWR<MessageHistoryPage>(key,
+    () => fetchMessages(conversationId!, '', undefined, { expectedEpoch: epoch }));
+  const { data: queue, error: queueError, mutate: mutateQueue } = useSWR<InputQueueSnapshot>(
+    conversationId ? `${agentSessionPath(conversationId)}/input-queue` : null,
+    () => fetchInputQueue(conversationId!, { expectedEpoch: epoch }),
+    { refreshInterval: snapshot => snapshot?.items.some(item => item.input_delivery.state === 'pending') ? 1500 : 0 },
+  );
 
   const [older, setOlder] = useState<OlderState>({ rows: [], hasMore: null });
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -209,15 +219,31 @@ export function useChatSession(
   const awaitingTurn = useRef(false);
   const pendingAcceptance = useRef<Promise<SendMessageResult> | null>(null);
   const runtimeGeneration = useRef(0);
+  const chatGeneration = useRef(0);
+  const currentConversationId = useRef(conversationId);
+  currentConversationId.current = conversationId;
+  const historyGeneration = useRef(0);
+  const olderRequest = useRef<AbortController | null>(null);
   const mounted = useRef(true);
 
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; runtimeGeneration.current += 1; };
+    return () => {
+      mounted.current = false;
+      runtimeGeneration.current += 1;
+      chatGeneration.current += 1;
+      historyGeneration.current += 1;
+      olderRequest.current?.abort();
+    };
   }, []);
 
   // Switching conversations resets every per-chat projection.
   useEffect(() => {
+    chatGeneration.current += 1;
+    historyGeneration.current += 1;
+    olderRequest.current?.abort();
+    setLoadingOlder(false);
+    setRefreshing(false);
     setOlder({ rows: [], hasMore: null });
     setLive([]);
     setStreaming(false);
@@ -238,6 +264,14 @@ export function useChatSession(
     const runtime = conversation?.runtime;
     if (!runtime) return;
     if (runtime.is_processing !== true) {
+      const suspendedTurnId = runtime.active_turn_id?.trim();
+      if (suspendedTurnId && suspendedTurnId === activeTurnId.current && !awaitingTurn.current &&
+          !completedTurnIds.current.has(suspendedTurnId)) {
+        sawCompletion.current = false;
+        setStreaming(false);
+        setRuntimeCanSend(runtime.can_send_message ?? false);
+        return;
+      }
       if (activeTurnId.current || awaitingTurn.current) return;
       sawCompletion.current = true;
       setStreaming(false);
@@ -275,7 +309,10 @@ export function useChatSession(
 
   /** Refetch the newest window, then drop live bubbles the server now owns. */
   const reconcile = useCallback(async () => {
+    const generation = chatGeneration.current;
+    void mutateQueue().catch(() => undefined);
     const fresh = await mutate();
+    if (!mounted.current || chatGeneration.current !== generation || currentConversationId.current !== conversationId || connectionStore.epoch() !== epoch) return fresh;
     const owned = new Set<string>();
     for (const row of fresh?.items ?? []) {
       if (row.msg_id) owned.add(dedupeKey(row.msg_id, row.type as ChatMessage['type']));
@@ -284,7 +321,7 @@ export function useChatSession(
       setLive((prev) => prev.filter((m) => !m.msgId || !owned.has(dedupeKey(m.msgId, m.type))));
     }
     return fresh;
-  }, [mutate]);
+  }, [mutate, mutateQueue, conversationId, epoch]);
 
   const reconcileSoon = useDebouncedCallback(() => {
     void reconcile().catch(() => undefined); // SWR retains the read error for retry.
@@ -295,7 +332,7 @@ export function useChatSession(
       read: refreshConversation,
       acceptance: pendingAcceptance.current,
       generation: () => runtimeGeneration.current,
-      isCurrent: () => mounted.current && connectionStore.epoch() === epoch,
+      isCurrent: () => mounted.current && connectionStore.epoch() === epoch && currentConversationId.current === conversationId,
       completedTurnIds: completedTurnIds.current,
       apply: runtime => {
         awaitingTurn.current = false;
@@ -305,15 +342,26 @@ export function useChatSession(
         setRuntimeCanSend(runtime.canSend);
       },
     });
-  }, [refreshConversation, epoch]);
+  }, [refreshConversation, epoch, conversationId]);
   const reconcileRuntimeSoon = useDebouncedCallback(() => {
     void reconcileRuntime();
   }, 400);
+  useEffect(() => {
+    // Queue preparation may block without ever starting a Turn. Refresh the
+    // host runtime instead of waiting for a completion event that cannot exist.
+    if (queue) reconcileRuntimeSoon();
+  }, [queue?.version, conversationId, reconcileRuntimeSoon]);
 
   useWsTopic('message.stream', (payload) => {
     if (!conversationId || conversationIdOf(payload) !== conversationId) return;
     const frame = payload as StreamFrame;
     setLive((prev) => reduceStreamFrame(prev, frame));
+    if (frame.stream_complete === true || frame.type === 'finish') {
+      // A committed question may leave its Turn waiting without a completed
+      // notification. Re-read the disposition instead of keeping local busy.
+      reconcileRuntimeSoon();
+      reconcileSoon();
+    }
     if (
       shouldOpenStreamingForFrame(frame, {
         activeTurnId: activeTurnId.current,
@@ -328,35 +376,11 @@ export function useChatSession(
   useWsTopic('message.userCreated', (payload) => {
     if (!conversationId || conversationIdOf(payload) !== conversationId) return;
     if (!isRecord(payload)) return;
-    const msgId = typeof payload.msg_id === 'string' ? payload.msg_id : undefined;
-    const body = typeof payload.content === 'string' ? payload.content : '';
-    const createdAt = typeof payload.created_at === 'number' ? payload.created_at : Date.now();
-    if (payload.hidden === true) return;
-    setLive((prev) => {
-      if (msgId && prev.some((m) => m.msgId === msgId && m.type === 'text')) return prev;
-      const pendingAt = prev.findIndex(
-        (m) =>
-          m.pending &&
-          m.position === 'right' &&
-          (!body || (isRecord(m.content) && m.content.content === body)),
-      );
-      if (pendingAt >= 0) {
-        const next = [...prev];
-        next[pendingAt] = { ...next[pendingAt], msgId, pending: false };
-        return next;
-      }
-      return [
-        ...prev,
-        {
-          key: msgId ? dedupeKey(msgId, 'text') : `user-${++localSeq}`,
-          msgId,
-          type: 'text' as const,
-          content: { content: body },
-          position: 'right' as const,
-          createdAt,
-        },
-      ];
-    });
+    reconcileSoon();
+    reconcileRuntimeSoon();
+    const fallbackKey = `user-${++localSeq}`;
+    const receivedAt = Date.now();
+    setLive(prev => reduceUserCreatedFrame(prev, payload, fallbackKey, receivedAt));
   });
 
   useWsTopic('turn.started', (payload) => {
@@ -440,22 +464,15 @@ export function useChatSession(
     reconcileSoon();
   });
 
-  // A paused turn is still open (owner authorization pending) — keep the
-  // composer locked but stop the busy affordance; `turn.started` on resume or
-  // `turn.completed` on cancel close it out.
+  // The host now sends an identity-only pause notification. Its projection
+  // owns the paused/waiting disposition and whether ordinary input is allowed.
   useWsTopic('turn.paused', (payload) => {
     if (!conversationId || conversationIdOf(payload) !== conversationId) return;
+    const turnId = turnIdOf(payload);
+    if (turnId && (completedTurnIds.current.has(turnId) ||
+        (activeTurnId.current && activeTurnId.current !== turnId))) return;
     runtimeGeneration.current += 1;
-    const runtime = isRecord(payload) && isRecord(payload.runtime) ? payload.runtime : undefined;
-    awaitingTurn.current = false;
-    setStreaming(true);
-    const canSend =
-      (isRecord(payload) && typeof payload.can_send_message === 'boolean'
-        ? payload.can_send_message
-        : undefined) ??
-      (typeof runtime?.can_send_message === 'boolean' ? runtime.can_send_message : undefined) ??
-      false;
-    setRuntimeCanSend(canSend);
+    reconcileRuntimeSoon();
     reconcileSoon();
   });
 
@@ -463,6 +480,8 @@ export function useChatSession(
   runtimeRefreshRef.current = reconcileRuntime;
   const historyRefreshRef = useRef(mutate);
   historyRefreshRef.current = mutate;
+  const queueRefreshRef = useRef(mutateQueue);
+  queueRefreshRef.current = mutateQueue;
   const recoveredVersion = useRef(recoveryVersion);
   // The provider owns every delivery-gap signal, including short native
   // suspensions whose socket still reports OPEN. Keep the current turn lock
@@ -472,9 +491,14 @@ export function useChatSession(
     recoveredVersion.current = recoveryVersion;
     if (!conversationId) return;
     setLive([]);
+    historyGeneration.current += 1;
+    olderRequest.current?.abort();
+    setOlder({ rows: [], hasMore: null });
+    setLoadingOlder(false);
     runtimeGeneration.current += 1;
     void runtimeRefreshRef.current();
     void historyRefreshRef.current().catch(() => undefined);
+    void queueRefreshRef.current().catch(() => undefined);
   }, [conversationId, recoveryVersion]);
 
   const history = useMemo(() => {
@@ -502,43 +526,58 @@ export function useChatSession(
       if (message.msgId && owned.has(dedupeKey(message.msgId, message.type))) continue;
       out.push(message);
     }
-    return out.sort(compareMessages);
-  }, [history, live]);
+    // Queue-only sources have no public timestamp; append them in the host's
+    // queue order after the chronological transcript without inventing one.
+    return projectInputQueue(out.sort(compareMessages), queue);
+  }, [history, live, queue]);
 
   const hasOlder = older.hasMore ?? data?.has_more ?? false;
 
   const loadOlder = useCallback(() => {
     if (!conversationId || loadingOlder || !hasOlder) return;
-    const oldest = older.rows[0] ?? data?.items[0];
-    const cursor = olderCursor(oldest);
+    const cursor = older.hasMore === null ? (data ? nextHistoryCursor(data) : undefined) : older.cursor;
     if (!cursor) return;
+    const generation = ++historyGeneration.current;
+    const abort = new AbortController();
+    olderRequest.current = abort;
+    const current = () => mounted.current && historyGeneration.current === generation &&
+      currentConversationId.current === conversationId && connectionStore.epoch() === epoch && !abort.signal.aborted;
     setLoadingOlder(true);
-    void fetchMessages(conversationId, cursor)
+    void fetchMessages(conversationId, cursor, undefined, { expectedEpoch: epoch, signal: abort.signal })
       .then((page) => {
-        setOlder((prev) => ({ rows: [...page.items, ...prev.rows], hasMore: page.has_more }));
+        if (!current()) return;
+        setOlder((prev) => ({ rows: [...page.items, ...prev.rows], hasMore: page.has_more, cursor: nextHistoryCursor(page, cursor) }));
       })
       .catch(() => {
         // Keep the current window; the user can retry by scrolling again.
       })
-      .finally(() => setLoadingOlder(false));
-  }, [conversationId, data?.items, hasOlder, loadingOlder, older.rows]);
+      .finally(() => { if (current()) setLoadingOlder(false); });
+  }, [conversationId, data, epoch, hasOlder, loadingOlder, older.hasMore, older.cursor]);
 
   const refresh = useCallback(async () => {
+    const generation = chatGeneration.current;
+    historyGeneration.current += 1;
+    olderRequest.current?.abort();
+    setLoadingOlder(false);
     setRefreshing(true);
     try {
       setOlder({ rows: [], hasMore: null });
       return await reconcile();
     } finally {
-      setRefreshing(false);
+      if (mounted.current && chatGeneration.current === generation && currentConversationId.current === conversationId) setRefreshing(false);
     }
-  }, [reconcile]);
+  }, [reconcile, conversationId]);
 
   const send = useCallback(
     async (text: string, files: readonly string[] = []) => {
+      const generation = chatGeneration.current;
+      const current = () => mounted.current && currentConversationId.current === conversationId &&
+        chatGeneration.current === generation && connectionStore.epoch() === epoch;
       const trimmed = text.trim();
       // An attachment-only turn is legitimate ("look at this"), but an empty
       // body with nothing attached is not.
       if (!conversationId || (!trimmed && files.length === 0)) return;
+      if (!current()) throw new StaleConnectionError();
       // The marker is what makes the attachment survive a reload — see
       // features/sessions/attachments.ts.
       const content = buildMessageContent(trimmed, files);
@@ -563,7 +602,6 @@ export function useChatSession(
       awaitingTurn.current = true;
       sawCompletion.current = false;
       setStreaming(true);
-      let completedReceipt = false;
       let acceptance: Promise<SendMessageResult> | undefined;
       try {
         acceptance = postMessage(
@@ -571,73 +609,36 @@ export function useChatSession(
           content,
           files,
           idempotencyKey,
+          epoch,
         );
         pendingAcceptance.current = acceptance;
         const result = await acceptance;
+        if (!current()) throw new StaleConnectionError();
         failedSend.current = null;
-        setLive((prev) =>
-          prev.map((m) =>
-            m.key === localKey
-              ? { ...m, pending: false, msgId: m.msgId ?? result?.msg_id, key: localKey }
-              : m,
-          ),
-        );
-        if (result.completed === true) {
-          // A completed replay is a durable terminal receipt, not a new turn.
-          // Do not leave the phone in a local streaming state after it has
-          // already been settled by the server.
-          setStreaming(false);
-          setRuntimeCanSend(true);
-          awaitingTurn.current = false;
-          sawCompletion.current = true;
-          activeTurnId.current = null;
-          void reconcile().catch(() => undefined);
-          if (result.result_ok === false) {
-            completedReceipt = true;
-            throw new ApiError(
-              result.result_error ||
-                result.result_error_code ||
-                'The desktop could not complete this message',
-              409,
-              result.result_error_code ?? undefined,
-            );
-          }
-        } else if (result.replayed === true) {
-          // The earlier delivery may still be running. Close the local
-          // lifecycle first; only an authoritative conversation runtime
-          // snapshot may reopen it.
+        setLive(prev => mergeAcceptedMessageReceipt(prev, localKey, result, content));
+        // The ordinary-input ACK proves durable storage, including queued,
+        // blocked and replayed inputs. Only lifecycle events or a fresh runtime
+        // snapshot may tell us which exact Turn currently owns execution.
+        awaitingTurn.current = false;
+        if (!activeTurnId.current) {
           setStreaming(false);
           setRuntimeCanSend(false);
-          awaitingTurn.current = false;
-          sawCompletion.current = true;
-          activeTurnId.current = null;
-          completedTurnIds.current.clear();
-          reconcileRuntimeSoon();
-          // Reconcile the transcript as well; the accepted user row may already
-          // have been committed before this HTTP response was observed.
-          reconcileSoon();
-        } else {
-          if (!sawCompletion.current && !activeTurnId.current && !completedTurnIds.current.has(result.msg_id)) {
-            activeTurnId.current = result.msg_id;
-          }
-          // A fresh acceptance may race or lose its turn.started event. Verify
-          // the current runtime so the composer cannot remain optimistic
-          // forever after a fast completion or a delivery gap.
-          reconcileRuntimeSoon();
         }
+        reconcileRuntimeSoon();
+        reconcileSoon();
       } catch (err) {
-        failedSend.current = completedReceipt
-          ? null
-          : { signature, idempotencyKey };
-        setLive((prev) => prev.filter((m) => m.key !== localKey));
-        awaitingTurn.current = false;
-        setStreaming(false);
+        if (current()) {
+          failedSend.current = { signature, idempotencyKey };
+          setLive((prev) => prev.filter((m) => m.key !== localKey));
+          awaitingTurn.current = false;
+          setStreaming(false);
+        }
         throw err;
       } finally {
-        if (pendingAcceptance.current === acceptance) pendingAcceptance.current = null;
+        if (current() && pendingAcceptance.current === acceptance) pendingAcceptance.current = null;
       }
     },
-    [conversationId, reconcile, reconcileRuntimeSoon, reconcileSoon],
+    [conversationId, epoch, reconcileRuntimeSoon, reconcileSoon],
   );
 
   const retryLast = useCallback(async () => {
@@ -668,14 +669,17 @@ export function useChatSession(
   return {
     messages,
     isLoading: isLoading && !data,
-    error,
+    error: error ?? queueError,
     isRefreshing: refreshing,
     hasOlder,
     isLoadingOlder: loadingOlder,
     streaming,
     canSend: runtimeCanSend ?? conversation?.runtime?.can_send_message ?? true,
     refresh,
-    retry: () => { void mutate().catch(() => undefined); },
+    retry: () => {
+      void mutate().catch(() => undefined);
+      void mutateQueue().catch(() => undefined);
+    },
     loadOlder,
     send,
     retryLast,

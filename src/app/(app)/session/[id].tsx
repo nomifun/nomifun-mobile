@@ -41,6 +41,7 @@ function errorText(error: unknown, fallback: string): string {
 function buildRows(messages: ChatMessage[], showTools: boolean): Row[] {
   let previous: number | undefined;
   return projectTranscript(messages, showTools).map((item) => {
+    if (item.kind === 'message' && item.message.timestampKnown === false) return item;
     const stamp = needsStamp(item.createdAt, previous)
       ? transcriptStamp(item.createdAt)
       : undefined;
@@ -248,6 +249,12 @@ export default function SessionDetailScreen() {
       {header}
       {workspaceBar}
       {metadataNotice}
+      {chat.error ? (
+        <View style={styles.metadataNotice}>
+          <Notice tone="danger">{errorText(chat.error, t('detail.loadFailed'))}</Notice>
+          <Button variant="ghost" onPress={chat.retry}>{tc('actions.retry')}</Button>
+        </View>
+      ) : null}
       <FlatList
         ref={listRef}
         data={data}

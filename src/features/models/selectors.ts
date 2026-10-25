@@ -37,7 +37,8 @@ export function capabilitySupportsTrait(
   if (capability?.task !== 'chat') return false;
   switch (trait) {
     case 'vision_input':
-      return ['openai.chat_text', 'openai.responses', 'anthropic.messages',
+      return capability.input_constraints?.image_input !== false &&
+        ['openai.chat_text', 'openai.responses', 'anthropic.messages',
         'gemini.generate_text', 'bedrock.anthropic_messages',
         'vertex.anthropic_messages'].includes(capability.protocol);
     case 'audio_input':

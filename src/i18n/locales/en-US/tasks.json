@@ -75,6 +75,7 @@
     "historyHint": "The server keeps only the latest 7 runs, without duration or output",
     "noHistory": "No runs recorded yet",
     "lastError": "Last error",
+    "configurationError": "Configuration error",
     "info": "Task info",
     "schedule": "Repeats",
     "expression": "Cron expression",

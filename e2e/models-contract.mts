@@ -18,6 +18,8 @@ import { ApiError, type AuthLoginResponse, type AuthStatusResponse, type ServerB
 import { createModelProtocolApi } from '../src/features/models/protocol-api';
 import { capabilityInput, modelInput } from '../src/features/models/wire';
 import { capabilityDraftFromResponse, capabilityInputsFromDefinition } from '../src/features/models/advanced';
+import { ASR_KEY, pickClientDefaults } from '../src/features/models/defaults';
+import { capabilitySupportsTrait } from '../src/features/models/selectors';
 import type {
   ModelProtocolManifestResponse, ProviderHealthCheckResponse, ProviderModelInput,
   ProviderModelResponse, ProviderResponse, ProviderConnectionResponse,
@@ -249,6 +251,7 @@ try {
   const input: ProviderModelInput = {
     model, display_name: '本地协议验收模型', enabled: true, description: 'Loopback fixture; no external credentials', sort_order: 7,
     capabilities: [{ task: 'chat', traits: ['vision_input'], protocol: 'openai.chat_text', connection_role: 'default',
+      input_constraints: { image_input: false },
       provider_params: {}, context_limit: 64_000, output_limit: 16_000, compaction_threshold_pct: 60 }],
   };
   let provider!: ProviderResponse;
@@ -260,6 +263,8 @@ try {
     ownedProviders.push(provider.provider_id);
     assert.equal(provider.models[0].display_name, input.display_name);
     assert.equal(provider.models[0].capabilities[0].compaction_threshold_pct, 60);
+    assert.deepEqual(provider.models[0].capabilities[0].input_constraints, { image_input: false });
+    assert.equal(capabilitySupportsTrait(provider.models[0].capabilities[0], 'vision_input'), false);
     assert.equal(provider.has_credentials, true);
     assert.ok(!JSON.stringify(provider).includes(fixtureKey));
   });
@@ -271,6 +276,7 @@ try {
     assert.equal(result.selected_protocol, 'openai.chat_text');
     assert.equal(result.selected_capability?.output_limit, 16_000);
     assert.equal(result.selected_capability?.compaction_threshold_pct, 60);
+    assert.deepEqual(result.selected_capability?.input_constraints, { image_input: false });
     for (const protocol of ['openai.chat_text', 'openai.responses']) {
       const candidate = result.candidates.find((item) => item.protocol === protocol);
       assert.equal(candidate?.status, 'available'); assert.equal(candidate?.evidence, 'verified_stream');
@@ -305,7 +311,37 @@ try {
       assert.equal(saved.enabled, enabled); assert.equal(saved.display_name, row.display_name);
       assert.equal(saved.capabilities[0].compaction_threshold_pct, 60);
       assert.equal(saved.capabilities[0].context_limit, 64_000); assert.equal(saved.capabilities[0].output_limit, 16_000);
+      assert.deepEqual(saved.capabilities[0].input_constraints, { image_input: false });
       assert.equal(saved.description, row.description); assert.equal(saved.sort_order, 7);
+    }
+  });
+  await check('Chat input default, allow and deny survive production editor and strict full saves', async () => {
+    for (const imageInput of [undefined, true, false]) {
+      const current = (await modelRows(provider.provider_id))[0];
+      const capabilities = capabilityInputsFromDefinition({ model: current.model,
+        capabilities: current.capabilities.map((cap) => ({ ...capabilityDraftFromResponse(cap),
+          inputConstraints: imageInput === undefined ? undefined : { image_input: imageInput } })) });
+      assert.ok(capabilities);
+      const saved = await saveModel(provider.provider_id, { ...input, capabilities });
+      assert.deepEqual(saved.capabilities[0].input_constraints, imageInput === undefined ? undefined : { image_input: imageInput });
+      assert.equal(capabilitySupportsTrait(saved.capabilities[0], 'vision_input'), imageInput !== false);
+      assert.deepEqual((await modelRows(provider.provider_id))[0].capabilities[0].input_constraints, saved.capabilities[0].input_constraints);
+    }
+  });
+  await check('ASR preferences retain desktop autoSend through Mobile read-edit-write', async () => {
+    const original = await transport.api<Record<string, unknown>>('/api/settings/client');
+    try {
+      for (const autoSend of [false, true]) {
+        const config = { enabled: false, language: 'zh', autoSend };
+        await transport.api('/api/settings/client', { method: 'PUT', body: { [ASR_KEY]: config } });
+        const parsed = pickClientDefaults(await transport.api<Record<string, unknown>>('/api/settings/client')).asr;
+        assert.deepEqual(parsed, config);
+        await transport.api('/api/settings/client', { method: 'PUT', body: { [ASR_KEY]: { ...parsed, language: 'en' } } });
+        const persisted = await transport.api<Record<string, unknown>>('/api/settings/client');
+        assert.deepEqual(persisted[ASR_KEY], { ...config, language: 'en' });
+      }
+    } finally {
+      await transport.api('/api/settings/client', { method: 'PUT', body: { [ASR_KEY]: original[ASR_KEY] ?? null } });
     }
   });
   await check('strict DTOs and invalid compaction reject writes without changing the model', async () => {

@@ -1,6 +1,24 @@
 # Mobile 与 Desktop 协议对接说明
 
-本次对齐以 2026 年 10 月 16 日的 nomifun-desktop v0.8.11 为基准，提交 `965d819c8`，UI API contract version 为 `33`。现有 Mobile 需要修改：旧模型特性会被严格 DTO 拒绝，完整保存会清掉新增元数据，旧连接探测无法证明模型协议可用。相关 API、模型管理界面和模型选择器已完成接入。
+当前审查基准为 2026 年 10 月 25 日的 nomifun-desktop v0.8.15，提交 `e18ad1c68`；Mobile 基于远端 v0.1.3（`c2f5048`）。审查对照 Rust 路由、严格请求 DTO、响应投影、事件生产代码和 Desktop renderer 的实际调用，覆盖连接与认证、WebSocket、会话、项目与文件、模型、定时任务、需求、伙伴、客服和 voice v1。
+
+## 本次兼容性修复
+
+| 范围 | 旧 Mobile 的问题 | 当前处理 |
+| --- | --- | --- |
+| 普通消息 | 使用直接 Turn admission，而新版普通输入先接受到 canonical 输入队列 | 使用 `POST /api/agent-sessions/:id/messages`，保留原幂等键和接受回执；接受不等于 Turn 已启动或已完成 |
+| 会话暂停 | `turn.paused` 将输入永久锁在忙碌状态 | 重取权威 runtime，遵循服务端 `is_processing` 和 `can_send_message` |
+| 消息历史 | 从可见首条消息推导下一页，遗漏过滤前的边界 | 使用服务端 `next_cursor`，继续读取全空的过滤窗口并检测重复游标 |
+| 全局搜索 | 请求从 page=1 开始，跳过第一批结果 | 按服务端零基页码从 page=0 开始 |
+| 定时任务 | 创建仍发送已退役的 `prompt` 和 `agent_type`，会被严格 DTO 拒绝 | 发送 `message`；展示和搜索使用 `agent_selection`、`model`、`agent_label` 与 `configuration_error` |
+| 伙伴记忆 | 更新和删除未提供必填的 `expected_revision` | 携带用户所见 revision，409 保留草稿、刷新列表并显示 Modal 内联冲突提示 |
+| 伙伴形象 | 仍提供服务端已退役的 `ink`，保存后被静默改回默认形象 | 创建选项使用当前 `mochi/bolt`，支持展示 `custom` |
+| 模型输入限制 | 全量编辑和启停会清空 `input_constraints`；视觉选择忽略图片禁用 | 完整往返保存，提供跟随协议/允许/禁用三态，协议发现保留用户限制 |
+| 默认 ASR | `auto_send` 与当前 `autoSend` 字段不符，编辑丢失偏好 | 使用 `autoSend` 保留明确的 true/false |
+| 完成通知 | 取消、暂停、无回复、不可确认及 cron skipped 被当作成功 | 回复通知依据 `turn_outcome`，任务通知依据 `ok/error`；没有完成证据时不发成功通知 |
+| 通知订阅 | 异步初始化未完成时退出，旧初始化仍会注册，重连后通知重复 | 初始化按代际失效，退出后不能恢复旧订阅，初始化失败可重试 |
+
+连接协议版本仍为 2，身份与数据代际校验、认证续期、WebSocket 心跳及重连协议保持一致。voice 生成类型与 Desktop 独立 JSON schema 的内容一致（Windows 换行差异不作为协议变化）。需求、客服、项目与文件的现有请求字段已逐项检查；新增 Desktop 管理功能不在 Mobile 现有功能兼容范围内。
 
 ## 模型管理差异及处理
 
@@ -44,11 +62,11 @@ API 请求地址继续遵守 H5 同源、Native 使用当前连接绝对地址�
 
 ## 其他功能审计
 
-现有 auth、连接身份与数据代际、HTTP 错误、WebSocket 认证与重连、会话和项目、定时任务、需求、文件、伙伴、客服及 voice v1 调用已与当前服务端逐项核对，未发现其他现有接口的破坏性差异。补齐以下会话行为：
+上述差异之外，继续保留下列已对齐的会话行为：
 
 - `tips.content` 为空时，仍展示 `user_input_request.question` 及 `remaining_work`。
 - 展示服务端明确返回的取消、暂停和结果不可确认终态。
-- 停止请求携带 `expected_turn_id`；HTTP 接收尚未返回时等待该次接收结果，并绑定原连接代际，防止延迟请求取消其他轮次。
+- 停止请求携带 `expected_turn_id`；输入尚未返回时等待该次接受回执，以原始输入身份取消其源，且绑定原连接代际，防止延迟请求取消其他输入。
 - 新建时的默认模型由核心服务准备官方 Agent 的现役接口解析；Mobile 不再读取安装默认值并自行挑选或向两个创建请求重复注入模型。已准备的 Preset 与创建幂等键在回执未知时保持不变。
 - `PUT /api/agent-sessions/:id/model` 同时支持既有无模型会话的首次绑定及更换模型。核心服务从原冻结 Revision/Snapshot 派生，保留资源、非模型配置与历史；相同有效配置重复选择不增加绑定版本。
 - 模型绑定与不兼容推理强度的清理由核心服务原子提交。命令失败只反馈给发起操作，不写入 Mobile 的详情读取错误；成功响应直接更新共享会话实体，无需额外 GET 才能生效。
@@ -73,27 +91,34 @@ Mobile 伙伴总览和设置现已复用现有 `PATCH /api/companion/companions/
 
 ## 验证结果和复验
 
-本次本地验证通过：
+2026-10-25 本地验证通过：
 
-- `bun run check`：TypeScript、526 个测试和 i18n 检查通过。Bun 中跳过的 8 项 Node 专用测试使用独立命令执行。
-- `bun run export:web`：成功生成 52 条静态路由的 Web 导出。
-- `bun run typecheck:e2e-models`：实服验收脚本独立类型检查。
-- 隔离的实际 Desktop HTTP 服务：14 项端到端检查通过，包含协议发现、流式工具重放、健康检查、音乐任务、完整保存、严格拒绝及网关全部控制面。
-- 网关同步保留用户别名、禁用状态、说明、排序、协议及预算；同源 key 保留和轮换、跨源必须新 key、迁移后的 OpenAI、Anthropic、Gemini 命名连接调用均通过。
-- H5 界面：账号连接、创建供应商、别名、无效阈值阻止保存、启停后重开编辑保留限制和阈值、默认模型选择器及网关入口通过。
+- `bun run check`：TypeScript、704 个测试和 i18n 通过。Bun 跳过的 8 项 Node 专用测试另用 `node --test scripts/voice-web-server.test.mjs` 验证，8 项通过；该 Node 命令另外跳过仅针对不支持 Bun WebSocket 代理的环境检查。
+- `bun run export:web`：53 条静态路由导出成功；未执行 Android/iOS 真机或新一轮浏览器交互验收。
+- 三份 e2e TypeScript 配置均通过独立类型检查。
+- 当前 Desktop 认证模式 HTTP 实服：模型 16 项、会话 8 项、业务 10 项，共 34 项通过，自建数据清理成功。
+- 模型验收包含输入限制三态的编辑/启停/发现保留、ASR `autoSend` 往返、本机上游流式工具重放、健康检查、音乐能力和网关全部控制面。
+- 会话验收包含 CRUD/分页、普通输入 accepted/replay/blocked、零基 literal search、阻塞输入 Stop 的 409 拒绝、按 queue version 和 source ID 移除、同键重放仍返回原已取消输入。重放会短暂重新调度原输入准备，验收等待权威状态稳定后再断言。
+- 业务验收包含任务创建/编辑、记忆编辑/置顶/归档/恢复/删除及旧版本 409、需求和客服配置/笔记。
+- 额外一次性连接验证 8 项通过：协议发现、设备登录、Bearer 续期、身份与数据代际、JWT WebSocket 子协议、`name/data` 心跳、设备自撤销和实际 `DEVICE_REVOKED` 错误分类。当前 live invalidation 关闭码为 1000；Mobile 重新连接前的 HTTP 校验识别撤销，不能将所有普通关闭都当作认证过期。
+- 首次 HTTP 快照与 WebSocket 就绪之间的更新窗口通过隔离 hook 回归验证：27 个活动业务缓存键在 `ws.ready` 和 `ws.reconnected` 均重读。队列通知、HTTP ACK 乱序与旧会话回写也有专项回归。
 
-实服验收使用新建的数据目录和本机模拟上游；没有使用真实模型密钥或产生云端推理费用。它证明 Mobile 与当前核心服务的 HTTP 及序列化行为，不代表真实供应商在线可用性或 Android 和 iOS 真机验收。
+实服使用三个独立数据目录和本机模拟上游，没有真实模型密钥或云推理费用。它证明当前 HTTP、序列化和事件边界，不代表真实供应商在线或设备媒体效果。
 
-复验使用独立、已启动的认证模式 `nomifun-web --api-only`，显式设置新的 `--data-dir`，并将 work、cache、log 目录隔离。随后执行：
+复验先在 Desktop 运行 `cargo build --locked -p nomifun-web`。用三个认证模式 `nomifun-web --api-only --host 127.0.0.1` 实例分别监听下列测试端口，并将 `--data-dir`、`NOMIFUN_WORK_DIR` 指向对应的新建测试目录。runtime cache 和日志保存在各自 data 目录中。不要指向已有用户库。三个脚本使用不同测试账号，分别在独立安装上执行：
 
 ```powershell
 bun run check
 bun run typecheck:e2e-models
-bun run e2e:models -- --backend-url http://127.0.0.1:18787 --data-dir .tmp-e2e/model-alignment/data
-bun run test:voice-web-server
+bun run typecheck:e2e-sessions
+bun run typecheck:e2e-business
+bun e2e/models-contract.mts --backend-url http://127.0.0.1:18087 --data-dir .tmp-e2e/compatibility-review/models/data
+bun e2e/sessions-contract.mts --backend-url http://127.0.0.1:18088 --data-dir .tmp-e2e/compatibility-review/sessions/data --report .tmp-e2e/compatibility-review/sessions/report.json
+bun e2e/business-contract.mts --backend-url http://127.0.0.1:18089 --data-dir .tmp-e2e/compatibility-review/business/data --report .tmp-e2e/compatibility-review/business/report.json
+node --test scripts/voice-web-server.test.mjs
 bun run export:web
 ```
 
-`e2e/models-contract.mts` 会验证目标仅为 loopback 且对应指定的数据目录，自动为新库执行 device setup，只创建和清理它自己持有的测试供应商。报告默认写入 `.tmp-e2e/model-alignment/model-contract-report.json`。测试账号及库保留供后续界面验收；上述路径属于忽略的测试产物。
+脚本核对 loopback、`port.json` 和隔离目录后才写入，只清理自身创建的数据。报告保存在 `.tmp-e2e/compatibility-review/` 各测试目录。测试数据和报告均为忽略的本地产物。
 
-Windows 上首次启动隔离服务遇到内置 skills 暂存目录重命名被拒绝，测试环境将同一次启动完整释放的目录复制为目标目录后正常启动。没有修改 Desktop 源码，也没有读取或迁移用户已有数据。
+本机 Windows debug HTTP host 在默认主线程栈下组装 router 时溢出。验收复制构建产物到忽略的测试目录，仅对该副本执行 MSVC `editbin /STACK:67108864,1048576` 后正常运行。Desktop 源码和原始构建产物均未修改。这是本次实服运行条件，不是 Mobile 的运行时依赖。

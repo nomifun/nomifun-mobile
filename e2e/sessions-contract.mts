@@ -17,6 +17,9 @@ import type { Conversation, ConversationListOptions, SessionReadOptions } from '
 import { createConversationCommand } from '../src/features/sessions/commands';
 import { createSessionData, type SessionData, type SessionMetadataUpdate } from '../src/features/sessions/data';
 import { conversationListResponse, conversationResponse } from '../src/features/sessions/wire';
+import { sendMessageCommand, type InputDelivery } from '../src/features/sessions/message-command';
+import { searchPageKey } from '../src/features/sessions/search';
+import { inputQueueResponse } from '../src/features/sessions/input-queue';
 
 const { values } = parseArgs({ options: {
   'backend-url': { type: 'string' }, 'data-dir': { type: 'string' },
@@ -51,7 +54,7 @@ const requests: Array<{ method: string; path: string; status?: number }> = [];
 const report = {
   schema: 'nomifun.mobile-session-contract.v1', generated_at: new Date().toISOString(),
   backend_url: baseUrl.origin, backend_pid: announced.pid, data_dir: dataDir,
-  scope: 'Real Mobile HTTP transport, shared creation command, Session data owner and wire validators; no model or Turn execution.',
+  scope: 'Real Mobile HTTP transport, Session data owner, ordinary input acceptance/replay/blocking and search; no configured model or model execution.',
   checks: [] as string[], created_ids: [] as string[], requests,
   passed: false, cleanup_passed: true, failure: undefined as string | undefined,
   failed_check: undefined as string | undefined,
@@ -221,9 +224,62 @@ try {
     await assert.rejects(() => readOne(selected), (error: unknown) => error instanceof ApiError && error.status === 404);
   });
 
-  await check('the acceptance used no model providers, Turns, warmups or execution requests', async () => {
+  await check('ordinary composer input is accepted, replayed, blocked and removed by its canonical source', async () => {
+    const id = report.created_ids[0]!;
+    const content = 'Mobile literal input contract needle_2026%';
+    const send = sendMessageCommand(transport.api, () => epoch);
+    const accepted = await send(id, content, [], 'mobile-ordinary-input-original', epoch);
+    assert.equal(accepted.replayed, false);
+    assert.ok(accepted.msg_id);
+    assert.equal('completed' in accepted, false);
+    let blocked: InputDelivery | undefined;
+    const deadline = Date.now() + 20_000;
+    while (Date.now() < deadline) {
+      const queue = await transport.api<{ items: Array<{ message_id: string; input_delivery: InputDelivery }> }>(`${sessionPath(id)}/input-queue`);
+      blocked = queue.items.find(item => item.message_id === accepted.msg_id)?.input_delivery;
+      if (blocked?.state === 'blocked') break;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(blocked?.state, 'blocked');
+    assert.ok(blocked?.reason, 'Blocked preparation keeps its canonical reason');
+    const replay = await send(id, content, [], 'mobile-ordinary-input-original', epoch);
+    assert.equal(replay.msg_id, accepted.msg_id);
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.input_delivery.state, 'blocked');
+    // Replaying an accepted input may wake the same preparation owner. Its
+    // transient processing flag is not a model execution or a fresh Turn.
+    let runtime = (await readOne(id)).runtime;
+    const preparationDeadline = Date.now() + 20_000;
+    while (runtime?.is_processing && Date.now() < preparationDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      runtime = (await readOne(id)).runtime;
+    }
+    assert.equal(runtime?.is_processing, false, 'The provider-free preparation returns to its authoritative blocked state');
+    const first = await transport.api<{ items: Array<{ message_id: string }> }>(searchPageKey('needle_2026%', 0, null)!);
+    assert.ok(first.items.some(item => item.message_id === accepted.msg_id), 'Zero-based first search page includes the newest literal match');
+    const second = await transport.api<{ items: unknown[] }>(searchPageKey('needle_2026%', 1, { items: [], total: 1, has_more: true })!);
+    assert.deepEqual(second.items, []);
+    // A blocked input no longer owns initial preparation. Its exact Stop must
+    // reject rather than acquiring unrelated Turn authority; removal uses CAS.
+    await assert.rejects(() => transport.api(`${sessionPath(id)}/turns/cancel`, { body: {
+      idempotency_key: 'mobile-ordinary-input-stop', expected_turn_id: accepted.msg_id,
+    } }), (error: unknown) => error instanceof ApiError && error.status === 409);
+    const queue = inputQueueResponse(await transport.api<unknown>(`${sessionPath(id)}/input-queue`));
+    assert.ok(queue.items.some(item => item.message_id === accepted.msg_id));
+    const removed = inputQueueResponse(await transport.api<unknown>(`${sessionPath(id)}/input-queue`, { body: {
+      idempotency_key: 'mobile-ordinary-input-remove', expected_version: queue.version,
+      action: { kind: 'remove', message_id: accepted.msg_id },
+    } }));
+    assert.ok(!removed.items.some(item => item.message_id === accepted.msg_id));
+    const cancelledReplay = await send(id, content, [], 'mobile-ordinary-input-original', epoch);
+    assert.equal(cancelledReplay.msg_id, accepted.msg_id);
+    assert.equal(cancelledReplay.replayed, true);
+    assert.equal(cancelledReplay.input_delivery.state, 'cancelled');
+  });
+
+  await check('the acceptance used no model providers, domain Turn starts, warmups or execution requests', async () => {
     assert.deepEqual(await transport.api<unknown[]>('/api/providers'), []);
-    assert.ok(!requests.some(request => /\/(turns|warmup|execution)(\/|$)/.test(request.path)));
+    assert.ok(!requests.some(request => /\/(turns|warmup|execution)$/.test(request.path)));
     assert.ok(requests.filter(request => request.method === 'POST' && request.path === '/api/agent-sessions').length === 3);
   });
   report.passed = true;

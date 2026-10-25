@@ -74,7 +74,9 @@
     "release:verify": "node scripts/verify-android-release.mjs",
     "test:release": "node --test scripts/android-release.test.mjs",
     "e2e:sessions": "bun e2e/sessions-contract.mts",
-    "typecheck:e2e-sessions": "tsc -p e2e/tsconfig.sessions-contract.json"
+    "typecheck:e2e-sessions": "tsc -p e2e/tsconfig.sessions-contract.json",
+    "e2e:business": "bun e2e/business-contract.mts",
+    "typecheck:e2e-business": "tsc -p e2e/tsconfig.business-contract.json"
   },
   "private": true,
   "patchedDependencies": {

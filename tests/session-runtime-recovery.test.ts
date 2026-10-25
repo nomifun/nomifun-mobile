@@ -40,6 +40,14 @@ function fixture() {
 }
 
 describe('chat runtime recovery from the provider delivery-gap barrier', () => {
+  it('preserves suspended Turn identity while accepting the host composer policy', async () => {
+    for (const state of ['waiting', 'paused', 'reconciliation']) {
+      const chat = fixture();
+      expect(await chat.recover(async () => snapshot({ state, is_processing: false,
+        active_turn_id: 'original-suspended-turn', can_send_message: true }))).toBe(true);
+      expect(chat.state).toEqual({ activeTurnId: 'original-suspended-turn', streaming: false, canSend: true, sawCompletion: false });
+    }
+  });
   it('unlocks a missed completion after a short foreground resume without requiring a socket reconnect', async () => {
     const chat = fixture();
     const foregroundRead = deferred<Conversation>();

@@ -11,7 +11,7 @@
  *   `..` are rejected with 400.
  * - The response `data` is one **absolute path on the desktop machine**, under
  *   `<os-temp>/nomifun/<conversation_id | "general">/`. That is what
- *   `POST /api/agent-sessions/:id/turns` wants in `input.files`.
+ *   `POST /api/agent-sessions/:id/messages` wants in `input.files`.
  * - Request-body cap is `UPLOAD_MAX_SIZE` (30 MiB) — but an *image* attachment
  *   is additionally capped at 12 MiB by the agent when the turn is built, so
  *   the smaller limit is the one worth enforcing before wasting the upload.

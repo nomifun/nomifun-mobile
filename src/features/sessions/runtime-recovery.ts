@@ -36,6 +36,10 @@ export async function reconcileRuntimeSnapshot(options: RuntimeRecoveryOptions):
   const turnId = runtime.active_turn_id?.trim() || null;
   if (runtime.is_processing === true && (!turnId || !options.completedTurnIds.has(turnId))) {
     options.apply({ activeTurnId: turnId, streaming: true, canSend: runtime.can_send_message ?? false, sawCompletion: false });
+  } else if (turnId && !options.completedTurnIds.has(turnId)) {
+    // Waiting, paused and reconciliation retain the original Turn, while the
+    // host may accept another durable ordinary input without running it yet.
+    options.apply({ activeTurnId: turnId, streaming: false, canSend: runtime.can_send_message ?? false, sawCompletion: false });
   } else {
     options.apply({ activeTurnId: null, streaming: false,
       canSend: runtime.is_processing === true ? true : runtime.can_send_message ?? true, sawCompletion: true });

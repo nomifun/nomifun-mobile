@@ -52,6 +52,8 @@ export const applyDiscoveredCapability = (
   } : undefined;
   return { ...definition, capabilities: definition.capabilities.map((capability) =>
     capability.task === selected.task ? { ...tested, transportSource: automatic ? 'auto' : current.transportSource === 'persisted' ? 'persisted' : 'user',
+      // Discovery chooses a transport; input limits remain authored by the user.
+      inputConstraints: capability.inputConstraints,
       contextLimitSource: capability.contextLimitSource, outputLimitSource: capability.outputLimitSource,
       providerParamsSource: capability.providerParamsSource, ...(modelDefaults ? { modelDefaults } : {}) } : capability) };
 };

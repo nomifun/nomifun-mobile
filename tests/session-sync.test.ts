@@ -5,7 +5,7 @@ import { attachSessionSync, type SessionSyncSource } from '@/features/sessions/s
 
 const topics = [
   'ws.ready', 'ws.reconnected', 'conversation.listChanged',
-  'agentSession.agentChanged', 'agentSession.knowledgeChanged', 'turn.started', 'turn.completed',
+  'agentSession.agentChanged', 'agentSession.knowledgeChanged', 'turn.started', 'turn.completed', 'turn.paused',
 ];
 
 function sourceFixture() {
@@ -72,9 +72,9 @@ describe('session snapshot synchronization', () => {
     }
     fixture.resume();
     fixture.resume();
-    expect(calls).toBe(10);
+    expect(calls).toBe(11);
     fixture.emit('message.stream');
-    expect(calls).toBe(10);
+    expect(calls).toBe(11);
     stop();
   });
 
@@ -88,7 +88,7 @@ describe('session snapshot synchronization', () => {
     stop();
     expect(fixture.subscribedTopics()).toEqual([]);
     expect(fixture.foregroundCount()).toBe(0);
-    expect(fixture.removals()).toBe(8);
+    expect(fixture.removals()).toBe(9);
     for (const topic of topics) fixture.emit(topic);
     fixture.resume();
     queued();
@@ -101,7 +101,7 @@ describe('session snapshot synchronization', () => {
     const failure = new Error('Foreground source unavailable');
     expect(() => attachSessionSync({ ...fixture.source, onForeground: () => { throw failure; } }, () => {})).toThrow(failure);
     expect(fixture.subscribedTopics()).toEqual([]);
-    expect(fixture.removals()).toBe(7);
+    expect(fixture.removals()).toBe(8);
   });
 
   it('reads again when the first socket-ready and a creation event arrive during the initial delayed snapshot', async () => {

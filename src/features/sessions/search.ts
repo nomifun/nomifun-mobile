@@ -10,13 +10,9 @@
  *   it, and faking it client-side would silently miss older pages.
  * - An empty/whitespace keyword is a 400 (`keyword must not be empty`), so the
  *   caller must not fire on an empty box.
- * - The query is `content LIKE '%keyword%'` over *every* message row (offset
- *   paging, `ORDER BY created_at DESC`) and `preview_text` is every string in
- *   the content JSON flattened together. That means: results include thinking /
- *   tool rows, previews can be long, and a big `page_size` is a full-table scan
- *   plus a lot of JSON — 20 stays.
- * - `%` and `_` in the keyword reach SQLite's LIKE unescaped; they behave as
- *   wildcards. Harmless here, but it explains "why did `a_b` match `axb`".
+ * - `page` is zero-based (`offset = page * page_size`). The host matches
+ *   literal case-insensitive substrings in canonical message content and
+ *   filters presentation-only records. `%` and `_` are ordinary characters.
  */
 import { useEffect, useMemo, useState } from 'react';
 import useSWRInfinite from 'swr/infinite';
@@ -43,10 +39,17 @@ export function searchPath(keyword: string, page: number, pageSize = SEARCH_PAGE
   );
 }
 
+/** SWR's index and the host's offset page are both zero-based. */
+export function searchPageKey(keyword: string, index: number, previous: Paginated<MessageSearchItem> | null): string | null {
+  const query = keyword.trim();
+  if (!query || (index > 0 && !previous?.has_more)) return null;
+  return searchPath(query, index);
+}
+
 /**
  * Window of `preview_text` around the first match, so a 4 KB flattened tool
  * payload does not push the hit off screen. Falls back to the head of the text
- * when the keyword is not literally present (LIKE wildcards, case folding).
+ * when a future server preview does not include the matching content.
  */
 export function previewSnippet(preview: string, keyword: string, radius = 48): string {
   const text = preview.trim();
@@ -91,9 +94,7 @@ export function useMessageSearch(keyword: string): MessageSearchState {
   const query = keyword.trim();
 
   const getKey = (index: number, previous: Paginated<MessageSearchItem> | null) => {
-    if (query === '') return null;
-    if (index > 0 && (!previous || !previous.has_more)) return null;
-    return searchPath(query, index + 1);
+    return searchPageKey(query, index, previous);
   };
 
   const { data, error, isLoading, isValidating, size, setSize, mutate } = useSWRInfinite<

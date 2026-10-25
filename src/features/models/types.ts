@@ -32,6 +32,11 @@ export type ModelTrait =
 export type ModelTechnicalCapability = 'function_calling' | 'reasoning' | 'streaming';
 export type ModelContextLimitKind = 'input_only' | 'combined';
 
+/** Explicit input limits narrow the configured Chat adapter's support. */
+export interface ModelInputConstraints {
+  image_input?: boolean;
+}
+
 /** Canonical display and serialization order used by the desktop editor. */
 export const MODEL_TASK_ORDER: readonly ModelTask[] = [
   'chat',
@@ -78,6 +83,7 @@ export type ProviderCredentials = Record<string, unknown>;
 export interface ProviderModelCapabilityInput {
   task: ModelTask;
   traits?: ModelTrait[];
+  input_constraints?: ModelInputConstraints;
   protocol: string;
   connection_role: string;
   base_url_override?: string;
@@ -95,6 +101,7 @@ export interface ProviderModelCapabilityInput {
 export interface ProviderModelCapabilityResponse {
   task: ModelTask;
   traits: ModelTrait[];
+  input_constraints?: ModelInputConstraints;
   protocol: string;
   connection_role: string;
   base_url_override?: string;
@@ -536,7 +543,7 @@ export interface SpeechToTextConfig {
   provider_id?: string;
   model?: string;
   language?: string;
-  auto_send?: boolean;
+  autoSend?: boolean;
 }
 
 export interface ClientDefaults {

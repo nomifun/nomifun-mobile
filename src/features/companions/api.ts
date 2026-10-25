@@ -10,6 +10,7 @@ import { api } from '@/api/client';
 
 import { companionKey, createCompanionProfileApi } from './companion-profile-api';
 import { decideSkillBody } from './skills';
+import { createCompanionMemoryApi } from './memory-api';
 import type {
   CompanionLearnResult,
   CompanionMemory,
@@ -111,18 +112,4 @@ export const createMemory = (companionId: string, kind: MemoryKind, content: str
  * `companion_id` is the companion DOING the edit, not a new owner — ownership is
  * fixed at write time and the store 404s a foreign row.
  */
-export const updateMemory = (
-  memoryId: string,
-  companionId: string,
-  patch: { content?: string; pinned?: boolean; status?: MemoryStatus },
-) =>
-  api<void>(`/api/companion/memories/${memoryId}`, {
-    method: 'PUT',
-    body: { companion_id: companionId, ...patch },
-  });
-
-export const deleteMemory = (memoryId: string, companionId: string) =>
-  api<void>(
-    `/api/companion/memories/${memoryId}?companion_id=${encodeURIComponent(companionId)}`,
-    { method: 'DELETE' },
-  );
+export const { updateMemory, deleteMemory } = createCompanionMemoryApi(api);

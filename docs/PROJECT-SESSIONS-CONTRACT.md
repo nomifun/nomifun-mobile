@@ -60,6 +60,15 @@
 `GET /api/agent-sessions/{id}/projection`。裸资源路径返回的 canonical observation
 不能当作展示行。历史消息使用 `/api/agent-sessions/{id}/message-history`，由聊天模块单独管理。
 
+- 普通输入使用 `POST /api/agent-sessions/{id}/messages`，正文是
+  `{input:{content,files?},idempotency_key}`。`status=accepted` 的回执证明输入已持久接受，
+  不能证明 Turn 开始或任务完成；实际运行状态来自 runtime 和生命周期事件。
+- 历史窗口的 `next_cursor` 是服务端从过滤前投影生成的不透明边界。即使 `items=[]`，
+  `has_more=true` 仍须继续读取；不得从可见消息推算游标。
+- `/api/agent-session-messages/search` 的 page 从 0 开始。
+- 暂停和等待不等于正在处理；遵循 runtime 的 `is_processing` 与 `can_send_message`，
+  收到 `turn.paused` 后刷新投影，不能永远保持本地 busy。
+
 `src/features/fs/components/directory-picker.tsx`（目录选择器）与
 `src/features/fs/api.ts`（browse/resolve/systemInfo）负责选择宿主目录。目录选择器提供的绝对路径
 直接作为新建输入，服务端验证并冻结最终 Workspace binding。

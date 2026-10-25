@@ -9,7 +9,6 @@ export async function cancelObservedTurn(
   let target = observedTurnId?.trim();
   if (!target && acceptance) {
     const receipt = await acceptance;
-    if (receipt.completed === true) return true;
     target = receipt.msg_id;
   }
   if (!target) return false;

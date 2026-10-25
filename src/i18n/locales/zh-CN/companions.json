@@ -24,10 +24,6 @@
       "name": "团子 Mochi",
       "style": "软糯日系 · 麻薯兔"
     },
-    "ink": {
-      "name": "墨墨 Ink",
-      "style": "东方水墨 · 琥珀眼黑猫"
-    },
     "bolt": {
       "name": "波特 Bolt",
       "style": "软萌科技 · 悬浮机器人"
@@ -139,6 +135,7 @@
     "emptyFilteredHint": "换个关键词或放宽筛选条件再看看。",
     "loadFailed": "读取记忆失败",
     "saveFailed": "保存失败",
+    "conflict": "这条记忆已被更新。请关闭后重新打开，确认最新内容再操作。",
     "detailTitle": "记忆详情",
     "composeTitle": "记一件事",
     "composeKindHint": "分类决定这条记忆在检索时的权重与衰减方式；它只属于这个伙伴。",

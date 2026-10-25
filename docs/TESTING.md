@@ -7,11 +7,19 @@ Three gates, in the order of how often you should run them:
 | `bun run typecheck` | no | `tsc --noEmit` over `src/`, `tests/`, `e2e` types |
 | `bun test` | no | pure functions behave, including on dirty input |
 | `bun run check:i18n` | no | zh-CN / en-US stay in lockstep, no missing keys |
+| `bun run e2e:models` | **fresh isolated API-only host** | model serializers, input constraints, defaults, protocol discovery and gateway behavior |
+| `bun run e2e:sessions` | **fresh isolated API-only host** | Session ownership, ordinary input acceptance/replay/blocking, search and queue cancellation |
+| `bun run e2e:business` | **fresh isolated API-only host** | task DTOs, memory revision conflicts, requirements and customer service |
 | `bun run e2e` | **yes** | the H5 build boots and every surface mounts |
 | `bun run e2e:project` | **yes** | the whole project-session flow works |
 | `node --test scripts/voice-web-server.test.mjs` | isolated fixtures | Node static/API/WS boundaries and owned shutdown; no cloud/device proof |
 | `node e2e/voice-web.mjs` (`e2e:voice-web`) | **fresh isolated API-only host** | source-bound RN Web UI plus browser synthetic-media contracts; see the dedicated procedure below |
 | `node e2e/companion-models.mjs` | isolated HTTP/WS fixture | production RN Web companion model selection, save, clear, voice editing and error recovery; no Desktop or model calls |
+
+The three HTTP contract scripts accept `--backend-url` and `--data-dir`. Use a
+separate test installation per script; they use different fixture accounts.
+See [DESKTOP-PROTOCOL-ALIGNMENT.md](DESKTOP-PROTOCOL-ALIGNMENT.md) for the verified
+Desktop revision, isolated startup conditions, commands and evidence scope.
 
 ## Companion model settings
 

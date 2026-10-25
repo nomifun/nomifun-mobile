@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { Button, TextField, toast } from '@/components/ui';
 import { FontSize, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { ApiError } from '@/api/types';
 
 import { createMemory, deleteMemory, updateMemory } from '../api';
 import type { CompanionMemory, MemoryKind } from '../types';
@@ -42,6 +43,7 @@ export function MemorySheet({
   const [kind, setKind] = useState<MemoryKind>('preference');
   const [pinned, setPinned] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   const memoryId = memory?.memory_id ?? null;
 
@@ -51,6 +53,7 @@ export function MemorySheet({
     setContent(memory?.content ?? '');
     setKind(memory?.kind ?? 'preference');
     setPinned(memory?.pinned ?? false);
+    setError('');
   }, [visible, memoryId, memory?.content, memory?.kind, memory?.pinned]);
 
   const close = () => {
@@ -61,6 +64,7 @@ export function MemorySheet({
   const run = (action: () => Promise<unknown>, successText: string, closeAfter = true) => {
     if (busy) return;
     setBusy(true);
+    setError('');
     void (async () => {
       try {
         await action();
@@ -68,7 +72,12 @@ export function MemorySheet({
         onChanged();
         if (closeAfter) onClose();
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : t('memory.saveFailed'));
+        const conflict = err instanceof ApiError && err.status === 409;
+        const message = conflict ? t('memory.conflict')
+          : err instanceof Error ? err.message : t('memory.saveFailed');
+        setError(message);
+        toast.error(message);
+        if (conflict) onChanged();
       } finally {
         setBusy(false);
       }
@@ -83,7 +92,7 @@ export function MemorySheet({
       return;
     }
     run(
-      () => updateMemory(memory.memory_id, companionId, { content: text, pinned }),
+      () => updateMemory(memory.memory_id, companionId, memory.revision, { content: text, pinned }),
       tc('feedback.saved'),
     );
   };
@@ -92,7 +101,7 @@ export function MemorySheet({
     if (!memory) return;
     const next = memory.status === 'archived' ? 'active' : 'archived';
     run(
-      () => updateMemory(memory.memory_id, companionId, { status: next }),
+      () => updateMemory(memory.memory_id, companionId, memory.revision, { status: next }),
       next === 'archived' ? t('memory.archived') : t('memory.restored'),
     );
   };
@@ -105,7 +114,7 @@ export function MemorySheet({
       confirmLabel: tc('actions.delete'),
       cancelLabel: tc('actions.cancel'),
       onConfirm: () =>
-        run(() => deleteMemory(memory.memory_id, companionId), tc('feedback.deleted')),
+        run(() => deleteMemory(memory.memory_id, companionId, memory.revision), tc('feedback.deleted')),
     });
   };
 
@@ -142,6 +151,7 @@ export function MemorySheet({
         </>
       }
     >
+      {error ? <Text accessibilityRole="alert" style={[styles.hint, { color: colors.danger }]}>{error}</Text> : null}
       {!memory ? (
         <>
           <Text style={[styles.label, { color: colors.textSecondary }]}>

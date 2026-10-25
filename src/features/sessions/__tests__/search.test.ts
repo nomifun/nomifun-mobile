@@ -9,9 +9,15 @@
  */
 import { describe, expect, it } from 'bun:test';
 
-import { SEARCH_PAGE_SIZE, previewSnippet, searchPath } from '@/features/sessions/search';
+import { SEARCH_PAGE_SIZE, previewSnippet, searchPath, searchPageKey } from '@/features/sessions/search';
 
 describe('searchPath', () => {
+  it('starts at page zero so the newest matches are never skipped', () => {
+    expect(searchPageKey(' rust ', 0, null)).toBe('/api/agent-session-messages/search?keyword=rust&page=0&page_size=20');
+    expect(searchPageKey('rust', 1, { items: [], total: 21, has_more: true })).toContain('page=1');
+    expect(searchPageKey('rust', 1, { items: [], total: 1, has_more: false })).toBeNull();
+    expect(searchPageKey(' ', 0, null)).toBeNull();
+  });
   it('sends exactly keyword, page and page_size', () => {
     expect(searchPath('rust', 1)).toBe(
       '/api/agent-session-messages/search?keyword=rust&page=1&page_size=20',
@@ -20,7 +26,7 @@ describe('searchPath', () => {
   });
 
   it('percent-encodes the keyword', () => {
-    // The server takes the keyword raw into a LIKE pattern, so `&`, spaces and
+    // The server matches the literal keyword, so `&`, spaces and
     // CJK all have to survive the query string intact.
     expect(searchPath('a b&c', 2)).toBe(
       '/api/agent-session-messages/search?keyword=a%20b%26c&page=2&page_size=20',
@@ -58,8 +64,7 @@ describe('previewSnippet', () => {
   });
 
   it('falls back to the head when the keyword is not literally present', () => {
-    // `%` and `_` reach SQLite unescaped, so a row can match without containing
-    // the keyword verbatim.
+    // Be defensive if a future projection omits the matching content.
     const preview = 'z'.repeat(300);
     const snippet = previewSnippet(preview, 'a_c', 10);
     expect(snippet).toBe(`${'z'.repeat(20)}…`);

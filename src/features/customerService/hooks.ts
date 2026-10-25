@@ -9,9 +9,12 @@
  * `useCsAgent().patch` keeps the desktop semantics: merge locally first, then
  * write; on failure re-read the authoritative record so the UI never lies
  * after a failed save.
+ * Socket readiness and reconnects also refresh snapshots; this domain has no
+ * per-record event replay, and catalog readers disable focus revalidation.
  */
 import { useCallback, useMemo } from 'react';
 import useSWR, { useSWRConfig, type SWRConfiguration } from 'swr';
+import { useWsTopic } from '@/hooks/use-ws';
 
 import { useProviders as useModelProviders } from '@/features/models/hooks';
 import { modelRefLabel } from '@/features/models/presentation';
@@ -63,6 +66,7 @@ export function useCsAgents(): CsAgentsResult {
   const { data, error, isLoading, mutate } = useSWR<CsAgent[]>(csKeys.agents, csApi.listAgents);
 
   const refresh = useCallback(() => mutate(), [mutate]);
+  useWsTopic(['ws.ready', 'ws.reconnected'], refresh);
 
   const create = useCallback(
     async (name: string) => {
@@ -94,6 +98,7 @@ export function useCsAgent(csAgentId: string | undefined): CsAgentResult {
   );
 
   const refresh = useCallback(() => mutate(), [mutate]);
+  useWsTopic(['ws.ready', 'ws.reconnected'], refresh);
 
   const patch = useCallback(
     async (next: CsAgentPatch) => {
@@ -142,6 +147,7 @@ export function useCsNotes(csAgentId: string | undefined): CsNotesResult {
   );
 
   const refresh = useCallback(() => mutate(), [mutate]);
+  useWsTopic(['ws.ready', 'ws.reconnected'], refresh);
   const mutateLocal = useCallback(
     (notes: CsNote[]) => void mutate(notes, { revalidate: false }),
     [mutate],
@@ -168,6 +174,7 @@ export function useCsDialogues(csAgentId: string | undefined): CsDialoguesResult
     csApi.listDialogues(csAgentId as string),
   );
   const refresh = useCallback(() => mutate(), [mutate]);
+  useWsTopic(['ws.ready', 'ws.reconnected'], refresh);
   return { dialogues: data ?? [], isLoading, error: errorOf(error), refresh };
 }
 
@@ -185,6 +192,7 @@ export function useCsDialogueMessages(csDialogueId: string | null): CsMessagesRe
     csApi.listDialogueMessages(csDialogueId as string),
   );
   const refresh = useCallback(() => mutate(), [mutate]);
+  useWsTopic(['ws.ready', 'ws.reconnected'], refresh);
   return { messages: data ?? [], isLoading, error: errorOf(error), refresh };
 }
 
@@ -208,6 +216,7 @@ export function useKnowledgeBases(): KnowledgeBasesResult {
     [bases],
   );
   const refresh = useCallback(() => mutate(), [mutate]);
+  useWsTopic(['ws.ready', 'ws.reconnected'], refresh);
   return { bases, isLoading, error: errorOf(error), refresh, nameOf };
 }
 
@@ -346,6 +355,8 @@ export function useCsBotPool(): CsBotPoolResult {
     () => Promise.all([plugins.mutate(), agents.mutate(), owners.mutate()]),
     [agents, owners, plugins],
   );
+
+  useWsTopic(['ws.ready', 'ws.reconnected'], () => { void refresh(); });
 
   const replaceBindings = useCallback(
     async (csAgentId: string, nextIds: readonly string[]) => {

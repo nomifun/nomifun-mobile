@@ -32,6 +32,10 @@ export interface ChatMessage {
   position: MessagePosition;
   status?: MessageStatus;
   createdAt: number;
+  /** Queue DTOs have an order sequence but publish no wall-clock timestamp. */
+  timestampKnown?: false;
+  /** Local merge marker for a host-hidden queue terminal; never rendered. */
+  hidden?: boolean;
   /** Optimistic local bubble waiting for its server receipt. */
   pending?: boolean;
   /** Still accumulating deltas. */

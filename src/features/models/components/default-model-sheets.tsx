@@ -97,7 +97,7 @@ export function SpeechToTextDefaultModelSheet({
       const next: SpeechToTextConfig = {
         enabled: false,
         ...(draft.language === undefined ? {} : { language: draft.language }),
-        ...(draft.auto_send === undefined ? {} : { auto_send: draft.auto_send }),
+        ...(draft.autoSend === undefined ? {} : { autoSend: draft.autoSend }),
       };
       await onSave(next);
       return;

@@ -16,6 +16,10 @@ import { connectionStore } from '@/api/connection';
 import type { RequestOptions } from '@/api/transport-client';
 import { createConversationCommand } from './commands';
 import { conversationListResponse, conversationResponse } from './wire';
+import { readMessageHistoryWindow, type MessageHistoryPage } from './history';
+import { sendMessageCommand } from './message-command';
+import { inputQueueResponse } from './input-queue';
+export type { SendMessageResult } from './message-command';
 export type { CreateConversationOptions, CreatedConversation } from './commands';
 
 // ── Session row (ConversationResponse projection) ────────────────
@@ -154,54 +158,6 @@ export interface ToolCallContent {
 
 export type ToolGroupContent = ToolCallContent[];
 
-// ── Turn receipts ────────────────────────────────────────────────
-
-export interface SendMessageResult {
-  msg_id: string;
-  replayed?: boolean;
-  completed?: boolean;
-  result_ok?: boolean | null;
-  result_text?: string | null;
-  result_error?: string | null;
-  result_error_code?: string | null;
-  result_error_retryable?: boolean | null;
-}
-
-/** `CreateAgentSessionTurnResponseDto` — `message_id` is the accepted user row. */
-interface CreateTurnResponse {
-  agent_session_id: string;
-  operation_id: string;
-  message_id: string;
-  status: string;
-  replayed?: boolean;
-  completed?: boolean;
-  result_ok?: boolean | null;
-  result_text?: string | null;
-  result_error?: string | null;
-  result_error_code?: string | null;
-  result_error_retryable?: boolean | null;
-}
-
-export function normalizeSendMessageResult(
-  result: CreateTurnResponse,
-): SendMessageResult {
-  return {
-    // The accepted user message is the durable identity the stream merge keys
-    // on; every other response field names the same turn as the old API did.
-    msg_id: result.message_id,
-    // A response without replay authority must fail closed. The durable
-    // snapshot may reopen an already-running turn, but the phone must not
-    // manufacture a fresh one from an ambiguous HTTP response.
-    replayed: result.replayed !== false,
-    completed: result.completed === true,
-    result_ok: result.result_ok ?? null,
-    result_text: result.result_text ?? null,
-    result_error: result.result_error ?? null,
-    result_error_code: result.result_error_code ?? null,
-    result_error_retryable: result.result_error_retryable ?? null,
-  };
-}
-
 // ── Paths (also used as SWR keys) ────────────────────────────────
 
 export const CONVERSATION_PAGE_SIZE = 25;
@@ -233,7 +189,8 @@ export function conversationPath(conversationId: string): string {
 /**
  * Keyset history window. `cursor: ''` = newest window;
  * `'<created_at>:<message_id>'` = the window strictly older than that row.
- * The server returns each window oldest-first and reports `has_more`.
+ * The server returns each window oldest-first. Its opaque `next_cursor`
+ * includes filtered projections and owns the boundary for the older window.
  */
 export function messagesPath(
   conversationId: string,
@@ -244,12 +201,6 @@ export function messagesPath(
     `${agentSessionPath(conversationId)}/message-history` +
     `?page_size=${pageSize}&cursor=${encodeURIComponent(cursor)}`
   );
-}
-
-/** Cursor that pages *older* than the given (already loaded) row. */
-export function olderCursor(oldest: StoredMessage | undefined): string | undefined {
-  if (!oldest) return undefined;
-  return `${oldest.created_at}:${oldest.message_id}`;
 }
 
 // ── Reads ────────────────────────────────────────────────────────
@@ -284,8 +235,12 @@ export function fetchMessages(
   conversationId: string,
   cursor = '',
   pageSize = MESSAGE_PAGE_SIZE,
-): Promise<Paginated<StoredMessage>> {
-  return api<Paginated<StoredMessage>>(messagesPath(conversationId, cursor, pageSize));
+  options: SessionReadOptions = {},
+): Promise<MessageHistoryPage> {
+  return readMessageHistoryWindow(
+    boundary => api<MessageHistoryPage>(messagesPath(conversationId, boundary, pageSize), options),
+    cursor,
+  );
 }
 
 // ── Create ─────────────────────────────────────────────────────────
@@ -333,7 +288,7 @@ export function newIdempotencyKey(): string {
 }
 
 /**
- * `POST /api/agent-sessions/{id}/turns` —
+ * `POST /api/agent-sessions/{id}/messages` —
  * `{input: {content, files?}, idempotency_key}`.
  *
  * `input` accepts a bare string or the documented object; `files` are
@@ -341,17 +296,10 @@ export function newIdempotencyKey(): string {
  * returned). The idempotency key travels in the body on this surface (the
  * `Idempotency-Key` header form is only honored by create/fork/delete).
  */
-export function postMessage(
-  conversationId: string,
-  content: string,
-  files: readonly string[] = [],
-  idempotencyKey = newIdempotencyKey(),
-): Promise<SendMessageResult> {
-  const input: Record<string, unknown> = { content };
-  if (files.length > 0) input.files = [...files];
-  return api<CreateTurnResponse>(`${agentSessionPath(conversationId)}/turns`, {
-    body: { input, idempotency_key: idempotencyKey },
-  }).then(normalizeSendMessageResult);
+export const postMessage = sendMessageCommand(api, connectionStore.epoch);
+
+export async function fetchInputQueue(conversationId: string, options: SessionReadOptions = {}) {
+  return inputQueueResponse(await api<unknown>(`${agentSessionPath(conversationId)}/input-queue`, options));
 }
 
 /** Cancel the exact accepted input observed by the user, even if a successor starts. */

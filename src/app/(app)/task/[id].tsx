@@ -67,12 +67,12 @@ export default function TaskDetailScreen() {
   }
 
   const manual = isManualOnly(job);
-  const config = job.metadata.agent_config;
+  const selection = job.metadata.agent_selection;
+  const agentLabel = job.metadata.agent_label
+    || (selection?.kind === 'preset' ? selection.preset_id : selection?.template_key)
+    || '—';
   const schedule = job.schedule;
   const modeKey = job.execution_mode === 'existing' ? 'existing' : 'new_conversation';
-  const configOptions = config?.config_options
-    ? Object.values(config.config_options).filter(Boolean).join(', ')
-    : '';
 
   const onDelete = () => {
     confirmDestructive({
@@ -166,6 +166,17 @@ export default function TaskDetailScreen() {
         </>
       ) : null}
 
+      {job.state.configuration_error ? (
+        <>
+          <SectionTitle>{t('detail.configurationError')}</SectionTitle>
+          <Card>
+            <Text selectable style={[styles.errorText, { color: colors.danger }]}>
+              {job.state.configuration_error}
+            </Text>
+          </Card>
+        </>
+      ) : null}
+
       <SectionTitle>{t('detail.history')}</SectionTitle>
       <Card>
         {runs.length ? (
@@ -216,13 +227,9 @@ export default function TaskDetailScreen() {
           value={t('detail.runCountValue', { n: job.state.run_count })}
         />
         <InfoRow label={t('detail.executionMode')} value={t(`mode.${modeKey}`)} />
-        <InfoRow label={t('detail.agent')} value={config?.name || job.metadata.agent_type} />
-        {config?.model ? <InfoRow label={t('detail.model')} value={config.model} /> : null}
-        {config?.workspace ? (
-          <InfoRow label={t('detail.workspace')} value={config.workspace} />
-        ) : null}
-        {configOptions ? <InfoRow label={t('detail.configOptions')} value={configOptions} /> : null}
-        {config?.clear_context_each_run ? (
+        <InfoRow label={t('detail.agent')} value={agentLabel} />
+        {job.metadata.model ? <InfoRow label={t('detail.model')} value={job.metadata.model.model} /> : null}
+        {job.metadata.clear_context_each_run ? (
           <InfoRow label={t('detail.clearContext')} value={tc('state.enabled')} />
         ) : null}
         {job.metadata.conversation_id ? (

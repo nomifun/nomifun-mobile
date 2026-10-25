@@ -24,10 +24,6 @@
       "name": "Mochi",
       "style": "Soft Japanese · mochi bunny"
     },
-    "ink": {
-      "name": "Ink",
-      "style": "Eastern ink-wash · amber-eyed cat"
-    },
     "bolt": {
       "name": "Bolt",
       "style": "Cozy tech · hovering robot"
@@ -139,6 +135,7 @@
     "emptyFilteredHint": "Try another keyword or relax the filters.",
     "loadFailed": "Failed to load memories",
     "saveFailed": "Failed to save",
+    "conflict": "This memory has changed. Close and reopen it to review the latest content before trying again.",
     "detailTitle": "Memory detail",
     "composeTitle": "Note something",
     "composeKindHint": "The kind decides how this memory is weighted and decays during retrieval. It belongs to this companion only.",

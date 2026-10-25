@@ -36,8 +36,8 @@ function job(overrides: Partial<CronJob> = {}): CronJob {
     schedule: { kind: 'cron', expr: '0 0 9 * * ?' },
     message: 'do it',
     execution_mode: 'existing',
-    metadata: { agent_type: 'nomi', created_by: 'user', created_at: 0, updated_at: 0 },
-    state: { run_count: 0, retry_count: 0, max_retries: 3 },
+    metadata: { clear_context_each_run: false, created_by: 'user', created_at: 0, updated_at: 0 },
+    state: { run_count: 0 },
     ...overrides,
   };
 }
@@ -291,13 +291,13 @@ describe('job status derivation', () => {
   it('orders paused over error over active', () => {
     expect(jobStatusOf(job({ schedule: { kind: 'cron', expr: '' } }))).toBe('manual');
     expect(
-      jobStatusOf(job({ enabled: false, state: { run_count: 1, retry_count: 0, max_retries: 3, last_status: 'error' } })),
+      jobStatusOf(job({ enabled: false, state: { run_count: 1, last_status: 'error' } })),
     ).toBe('paused');
     expect(
-      jobStatusOf(job({ state: { run_count: 1, retry_count: 0, max_retries: 3, last_status: 'error' } })),
+      jobStatusOf(job({ state: { run_count: 1, last_status: 'error' } })),
     ).toBe('error');
     expect(
-      jobStatusOf(job({ state: { run_count: 1, retry_count: 0, max_retries: 3, last_status: 'missed' } })),
+      jobStatusOf(job({ state: { run_count: 1, last_status: 'missed' } })),
     ).toBe('error');
     expect(jobStatusOf(job())).toBe('active');
   });

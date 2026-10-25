@@ -2,6 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import type { SendMessageResult } from '../api';
 import { cancelObservedTurn } from '../turn-cancel';
 
+const receipt = (id: string): SendMessageResult => ({ msg_id: id, replayed: false,
+  input_delivery: { state: 'pending', placement: 'transcript', kind: 'root', event_seq: 1, order_seq: 1 } });
+
 describe('exact turn cancellation', () => {
   test('keeps the observed target when a successor starts before cancellation settles', async () => {
     let active = 'turn-a';
@@ -21,16 +24,16 @@ describe('exact turn cancellation', () => {
     const targets: string[] = [];
     const stopping = cancelObservedTurn(null, acceptance, async (target) => { targets.push(target); });
     expect(targets).toEqual([]);
-    accept({ msg_id: 'accepted-input-a', completed: false });
+    accept(receipt('accepted-input-a'));
     expect(await stopping).toBe(true);
     expect(targets).toEqual(['accepted-input-a']);
   });
 
-  test('a completed receipt and a missing identity never send a broad cancellation', async () => {
+  test('a queued accepted input is cancelled exactly; missing identity never sends a broad cancellation', async () => {
     const targets: string[] = [];
     const cancel = async (target: string) => { targets.push(target); };
-    expect(await cancelObservedTurn(null, Promise.resolve({ msg_id: 'turn-a', completed: true }), cancel)).toBe(true);
+    expect(await cancelObservedTurn(null, Promise.resolve(receipt('input-a')), cancel)).toBe(true);
     expect(await cancelObservedTurn(null, null, cancel)).toBe(false);
-    expect(targets).toEqual([]);
+    expect(targets).toEqual(['input-a']);
   });
 });

@@ -3,7 +3,7 @@
  *
  * WebSocket delivery has **no replay**: any gap (reconnect, backgrounded app,
  * server lag resync) may have dropped `cron.*` events, so every hook refetches
- * its durable snapshot on `ws.reconnected` and on app foreground.
+ * its durable snapshot on first `ws.ready`, `ws.reconnected` and app foreground.
  *
  * The executor emits `cron.job-updated` (fresh `state`) *before*
  * `cron.job-executed`, so by the time an `executed` event arrives the cached
@@ -43,6 +43,7 @@ const CRON_TOPICS = {
   updated: 'cron.job-updated',
   removed: 'cron.job-removed',
   executed: 'cron.job-executed',
+  ready: 'ws.ready',
   reconnected: 'ws.reconnected',
 } as const;
 
@@ -123,7 +124,7 @@ export function useCronJobs(): CronJobsResult {
   // `job-updated` lands first and already carries fresh state; this is the
   // safety net for a dropped update.
   useWsTopic(CRON_TOPICS.executed, refresh);
-  useWsTopic(CRON_TOPICS.reconnected, refresh);
+  useWsTopic([CRON_TOPICS.ready, CRON_TOPICS.reconnected], refresh);
 
   const jobs = useMemo(() => sortJobs(data ?? []), [data]);
 
@@ -160,7 +161,7 @@ export function useCronJob(id: string | undefined, onRemoved?: () => void): Cron
   useWsTopic(CRON_TOPICS.removed, (payload) => {
     if (jobIdOf(payload) === id) onRemoved?.();
   });
-  useWsTopic(CRON_TOPICS.reconnected, refresh);
+  useWsTopic([CRON_TOPICS.ready, CRON_TOPICS.reconnected], refresh);
 
   return {
     job: data,
@@ -186,7 +187,7 @@ export function useCronJobRuns(id: string | undefined): CronRunsResult {
   useWsTopic(CRON_TOPICS.executed, (payload) => {
     if (jobIdOf(payload) === id) refresh();
   });
-  useWsTopic(CRON_TOPICS.reconnected, refresh);
+  useWsTopic([CRON_TOPICS.ready, CRON_TOPICS.reconnected], refresh);
 
   const runs = useMemo(
     () => (data ?? []).slice().sort((a, b) => b.executed_at_ms - a.executed_at_ms),
@@ -198,10 +199,11 @@ export function useCronJobRuns(id: string | undefined): CronRunsResult {
 
 /** Conversations available to bind a new task to (create flow only). */
 export function useCronConversationOptions(enabled: boolean) {
-  const { data, error, isLoading } = useSWR<CronConversationOption[]>(
+  const { data, error, isLoading, mutate } = useSWR<CronConversationOption[]>(
     enabled ? CRON_CONVERSATIONS_KEY : null,
     () => listConversationOptions(),
   );
+  useWsTopic([CRON_TOPICS.ready, CRON_TOPICS.reconnected], () => void mutate());
   return { conversations: data ?? [], isLoading: isLoading && !data, error };
 }
 

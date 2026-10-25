@@ -7,6 +7,9 @@ export function capabilityInput(input: ProviderModelCapabilityInput): ProviderMo
   return {
     task: input.task,
     ...(input.traits === undefined ? {} : { traits: [...input.traits] }),
+    ...(input.input_constraints?.image_input === undefined ? {} : {
+      input_constraints: { image_input: input.input_constraints.image_input },
+    }),
     protocol: input.protocol,
     connection_role: input.connection_role,
     ...(input.base_url_override === undefined ? {} : { base_url_override: input.base_url_override }),

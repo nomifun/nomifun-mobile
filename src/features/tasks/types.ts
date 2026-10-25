@@ -16,31 +16,21 @@ export type CronSchedule =
   | { kind: 'every'; every_ms: number; description?: string }
   | { kind: 'at'; at_ms: number; description?: string };
 
-export interface CronAgentConfig {
-  /** ACP backend only; absent for Nomi jobs (they carry `provider_id`). */
-  backend?: string;
-  name: string;
-  cli_path?: string;
-  custom_agent_id?: string;
-  preset_id?: string;
-  preset_revision?: number;
-  mode?: string;
-  model?: string;
-  provider_id?: string;
-  config_options?: Record<string, string>;
-  workspace?: string;
-  clear_context_each_run?: boolean;
-}
+export type CronAgentSelection =
+  | { kind: 'preset'; preset_id: string }
+  | { kind: 'template'; template_key: string };
 
 export interface CronJobMetadata {
   /** Absent until the backend materializes the first conversation. */
   conversation_id?: string;
   conversation_title?: string;
-  agent_type: string;
   created_by: 'user' | 'agent' | string;
   created_at: number;
   updated_at: number;
-  agent_config?: CronAgentConfig;
+  agent_selection?: CronAgentSelection;
+  model?: { provider_id: string; model: string };
+  agent_label?: string;
+  clear_context_each_run: boolean;
 }
 
 export interface CronJobState {
@@ -49,8 +39,7 @@ export interface CronJobState {
   last_status?: CronRunStatus | string;
   last_error?: string;
   run_count: number;
-  retry_count: number;
-  max_retries: number;
+  configuration_error?: string;
 }
 
 export interface CronJob {
@@ -72,6 +61,7 @@ export interface CronJobRun {
   cron_job_id: string;
   executed_at_ms: number;
   status: CronRunStatus | string;
+  conversation_id?: string;
 }
 
 /** Exactly the keys `UpdateCronJobRequest` accepts (minus the ones we never send). */
@@ -89,10 +79,9 @@ export interface CronJobCreate {
   name: string;
   description?: string;
   schedule: CronSchedule;
-  prompt: string;
+  message: string;
   conversation_id?: string;
   conversation_title?: string;
-  agent_type: string;
   created_by: 'user';
   execution_mode: CronExecutionMode;
 }
@@ -102,7 +91,5 @@ export interface CronConversationOption {
   conversation_id: string;
   name: string;
   type: string;
-  /** Resolved backend key used as `agent_type` when binding to this thread. */
-  agent_type: string;
   modified_at: number;
 }

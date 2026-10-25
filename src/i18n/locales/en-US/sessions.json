@@ -91,6 +91,14 @@
     "continueStarted": "Resent",
     "continueFailed": "Could not resend this message. Try again later.",
     "continueStale": "This message can no longer be retried.",
+    "delivery": {
+      "queued": "Received, waiting to be processed",
+      "preparing": "Received, preparing",
+      "held": "Received, queue paused",
+      "blocked": "Processing blocked; check the configuration on Desktop",
+      "cancelled": "Processing cancelled",
+      "discarded": "Removed from the processing queue"
+    },
     "sending": "Sending…",
     "sendFailedTag": "Not sent"
   },

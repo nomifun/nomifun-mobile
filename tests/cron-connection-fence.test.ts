@@ -91,7 +91,7 @@ function renderActions() {
 }
 function job(id: string): CronJob {
   return { cron_job_id: id, name: id, enabled: true, schedule: { kind: 'cron', expr: '' }, message: 'run', execution_mode: 'existing',
-    metadata: { agent_type: 'nomi', created_by: 'user', created_at: 0, updated_at: 0 }, state: { run_count: 0, retry_count: 0, max_retries: 3 } };
+    metadata: { clear_context_each_run: false, created_by: 'user', created_at: 0, updated_at: 0 }, state: { run_count: 0 } };
 }
 beforeEach(async () => {
   persist = async () => undefined;
@@ -133,7 +133,7 @@ test('retained A UI callbacks invoked after B commits do no HTTP, persistence, c
   await actions.setEnabled(oldJob, false);
   expect(await actions.remove(oldJob)).toBe(false);
   expect(await actions.save(oldJob.cron_job_id, { name: 'new' })).toBe(null);
-  expect(await actions.create({ name: 'new', schedule: oldJob.schedule, prompt: 'run', agent_type: 'nomi', created_by: 'user', execution_mode: 'existing' })).toBe(null);
+  expect(await actions.create({ name: 'new', schedule: oldJob.schedule, message: 'run', created_by: 'user', execution_mode: 'existing' })).toBe(null);
   expect(requests).toEqual([]); expect(attempts).toEqual([]); expect(data.size).toBe(0);
   expect(feedback).toEqual([]); expect(cacheWrites).toEqual([]);
 });

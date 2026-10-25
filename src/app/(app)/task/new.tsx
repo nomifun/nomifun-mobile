@@ -34,8 +34,7 @@ import { a11yState } from '@/utils/a11y';
  *
  * Mobile deliberately creates only conversation-bound tasks: reusing an
  * existing chat inherits its agent, model and project folder, so the phone
- * never has to pick an agent — and it must NOT send `agent_config`, because
- * `agent_config.workspace` would override the chat's own working directory.
+ * never has to pick an agent or send a second binding configuration.
  */
 export default function TaskFormScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -137,10 +136,9 @@ export default function TaskFormScreen() {
       name: name.trim(),
       ...(trimmedDescription ? { description: trimmedDescription } : {}),
       schedule: nextSchedule,
-      prompt: prompt.trim(),
+      message: prompt.trim(),
       conversation_id: conversationId,
       ...(selected ? { conversation_title: selected.name } : {}),
-      agent_type: selected?.agent_type ?? 'nomi',
       created_by: 'user',
       execution_mode: 'existing',
     })
@@ -301,7 +299,7 @@ export default function TaskFormScreen() {
                         {option.name}
                       </Text>
                       <Text style={[styles.optionMeta, { color: colors.textTertiary }]}>
-                        {option.agent_type}
+                        {option.type}
                       </Text>
                     </View>
                     <Ionicons

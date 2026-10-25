@@ -11,6 +11,7 @@ import {
   type EndpointRootShape,
   type ModelConfigurationDefaults,
   type ModelInfo,
+  type ModelInputConstraints,
   type ModelProtocolManifestResponse,
   type ModelTask,
   type ModelTrait,
@@ -33,6 +34,7 @@ export type CapabilityEndpointField = (typeof CAPABILITY_ENDPOINT_FIELDS)[number
 export interface ModelCapabilityDraft {
   task: ModelTask;
   traits: ModelTrait[];
+  inputConstraints?: ModelInputConstraints;
   /**
    * UI-only ownership marker. Automatic recommendations may update blank
    * transport fields, but must never overwrite a persisted or user-edited
@@ -223,6 +225,7 @@ export const emptyCapabilityDraft = (task: ModelTask): ModelCapabilityDraft => (
 export const capabilityDraftFromResponse = (capability: {
   task: ModelTask;
   traits?: ModelTrait[];
+  input_constraints?: ModelInputConstraints;
   protocol: string;
   connection_role: string;
   base_url_override?: string;
@@ -238,6 +241,9 @@ export const capabilityDraftFromResponse = (capability: {
 }): ModelCapabilityDraft => ({
   task: capability.task,
   traits: capability.traits ? [...capability.traits] : [],
+  ...(capability.input_constraints?.image_input === undefined ? {} : {
+    inputConstraints: { image_input: capability.input_constraints.image_input },
+  }),
   transportSource: 'persisted',
   protocol: capability.protocol,
   connectionRole: capability.connection_role,
@@ -836,6 +842,9 @@ export const capabilityInputFromDraft = (
     connection_role: capability.connectionRole.trim(),
   };
   if (capability.traits.length > 0) input.traits = [...capability.traits];
+  if (capability.inputConstraints?.image_input !== undefined) {
+    input.input_constraints = { image_input: capability.inputConstraints.image_input };
+  }
   const baseUrl = optionalTrimmed(capability.baseUrlOverride);
   const endpoint = optionalTrimmed(capability.endpoint);
   const poll = optionalTrimmed(capability.pollEndpoint);

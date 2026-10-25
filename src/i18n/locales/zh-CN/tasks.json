@@ -75,6 +75,7 @@
     "historyHint": "服务端仅保留最近 7 次执行记录，且不记录耗时与输出",
     "noHistory": "暂无执行记录",
     "lastError": "上次错误",
+    "configurationError": "配置错误",
     "info": "任务信息",
     "schedule": "重复执行",
     "expression": "Cron 表达式",

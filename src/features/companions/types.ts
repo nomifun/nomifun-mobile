@@ -20,7 +20,7 @@ export type MemorySort = 'relevance' | 'time' | 'importance';
 export type SkillStatus = 'draft' | 'active' | 'archived';
 export type RobotPhase = 'offline' | 'idle' | 'listening' | 'speaking';
 /** Built-in characters implemented in the desktop app (+ DIY `custom`). */
-export type CharacterId = 'mochi' | 'ink' | 'bolt' | 'custom';
+export type CharacterId = 'mochi' | 'bolt' | 'custom';
 
 export interface CustomFigureMeta {
   aspect: number;
@@ -113,6 +113,8 @@ export interface CompanionSharedConfig {
 
 export interface CompanionMemory {
   memory_id: string;
+  /** Compare-and-set token required by every edit, archive, restore and delete. */
+  revision: number;
   kind: MemoryKind;
   content: string;
   tags: string[];

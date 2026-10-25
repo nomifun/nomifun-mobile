@@ -91,6 +91,14 @@
     "continueStarted": "已重新发送",
     "continueFailed": "重新发送失败，请稍后重试",
     "continueStale": "这条消息已经无法重试",
+    "delivery": {
+      "queued": "已接收，等待处理",
+      "preparing": "已接收，正在准备",
+      "held": "已接收，队列已暂停",
+      "blocked": "暂时无法处理，请在桌面端检查配置",
+      "cancelled": "已取消处理",
+      "discarded": "已移出处理队列"
+    },
     "sending": "发送中…",
     "sendFailedTag": "未发送"
   },

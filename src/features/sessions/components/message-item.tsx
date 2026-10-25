@@ -10,6 +10,7 @@ import { ApiError } from '@/api/types';
 import { FontSize, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { baseName, parseMessageContent } from '../attachments';
+import { inputDeliveryNotice } from '../input-queue';
 import {
   actionableTruncatedRecovery,
   textBody,
@@ -58,6 +59,7 @@ function TextBubble({ message, streaming }: MessageItemProps) {
   const { t } = useTranslation('sessions');
   const raw = textBody(message.content);
   const isUser = message.position === 'right';
+  const delivery = isUser ? inputDeliveryNotice(message.content) : undefined;
   const isSystem = message.position === 'center' || message.position === 'pop';
   const markdownStyle = useMemo(
     () => markdownStyles(colors, isUser ? 'user' : 'assistant'),
@@ -124,6 +126,11 @@ function TextBubble({ message, streaming }: MessageItemProps) {
         {message.pending ? (
           <Text style={[styles.pendingLabel, { color: colors.textTertiary }]}>
             {t('message.sending')}
+          </Text>
+        ) : null}
+        {delivery && !message.pending ? (
+          <Text style={[styles.pendingLabel, { color: delivery.state === 'blocked' ? colors.danger : colors.textTertiary }]}>
+            {t(`message.delivery.${delivery.state}`)}{delivery.reason ? ` · ${delivery.reason}` : ''}
           </Text>
         ) : null}
       </View>

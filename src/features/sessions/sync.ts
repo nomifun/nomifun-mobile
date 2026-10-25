@@ -11,6 +11,7 @@ const SESSION_SYNC_TOPICS = [
   'agentSession.knowledgeChanged',
   'turn.started',
   'turn.completed',
+  'turn.paused',
 ] as const;
 
 /** Delivery and foreground changes invalidate snapshots; only commands mutate. */
